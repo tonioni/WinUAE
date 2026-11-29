@@ -113,20 +113,32 @@ struct bsdsock_wait {
 };
 
 static std::mutex bsdsock_mutex;
-static std::mutex listener_mutex;
+static std::mutex socket_metadata_mutex;
 static std::set<SOCKET_TYPE> listening_sockets;
+#ifdef __APPLE__
+static std::set<SOCKET_TYPE> icmp_datagram_sockets;
+#endif
 
 static void set_listener(SOCKET_TYPE socket, bool listening)
 {
-	std::lock_guard<std::mutex> guard(listener_mutex);
+	std::lock_guard<std::mutex> guard(socket_metadata_mutex);
 	if (listening) listening_sockets.insert(socket);
 	else listening_sockets.erase(socket);
 }
 
 static bool is_listener(SOCKET_TYPE socket)
 {
-	std::lock_guard<std::mutex> guard(listener_mutex);
+	std::lock_guard<std::mutex> guard(socket_metadata_mutex);
 	return listening_sockets.count(socket) != 0;
+}
+
+static void forget_socket_metadata(SOCKET_TYPE socket)
+{
+	std::lock_guard<std::mutex> guard(socket_metadata_mutex);
+	listening_sockets.erase(socket);
+#ifdef __APPLE__
+	icmp_datagram_sockets.erase(socket);
+#endif
 }
 
 #define close_socket close
@@ -1153,7 +1165,7 @@ int host_sbinit (TrapContext *ctx, SB)
 void host_closesocketquick (int s)
 {
 	bsdsock_forget_socket_error(s);
-	set_listener(s, false);
+	forget_socket_metadata(s);
 	struct linger l{};
 	l.l_onoff = 0;
 	l.l_linger = 0;
@@ -1216,7 +1228,18 @@ int host_socket(TrapContext *ctx, SB, int af, int type, int protocol)
 	       type == SOCK_STREAM ? "SOCK_STREAM" : type == SOCK_DGRAM ?
 	       "SOCK_DGRAM " : type == SOCK_RAW ? "SOCK_RAW" : "SOCK_other", protocol);
 
-	if ((s = socket (af, type, protocol)) == -1)  {
+	s = socket(af, type, protocol);
+#ifdef __APPLE__
+	/* Darwin permits unprivileged ICMP datagram sockets. Their received
+	 * packets include the IPv4 header expected by Amiga raw ICMP clients. */
+	bool icmp_datagram = false;
+	if (s == -1 && (errno == EPERM || errno == EACCES) &&
+		af == AF_INET && type == SOCK_RAW && protocol == IPPROTO_ICMP) {
+		s = socket(af, SOCK_DGRAM, protocol);
+		icmp_datagram = s != -1;
+	}
+#endif
+	if (s == -1) {
 		SETERRNO;
 		write_log("failed (%d)\n", sb->sb_errno);
 		return -1;
@@ -1230,6 +1253,12 @@ int host_socket(TrapContext *ctx, SB, int af, int type, int protocol)
 		}
 		setsockopt (s, SOL_SOCKET, SO_REUSEADDR, (const char*)&arg, sizeof(arg));
 	}
+#ifdef __APPLE__
+	if (icmp_datagram) {
+		std::lock_guard<std::mutex> guard(socket_metadata_mutex);
+		icmp_datagram_sockets.insert(s);
+	}
+#endif
 
 	sb->ftable[sd-1] = SF_BLOCKING | (type == SOCK_DGRAM ? SF_DGRAM : 0);
 	write_log("socket returns Amiga %d, NativeSide %d\n", sd - 1, s);
@@ -1489,6 +1518,15 @@ int host_socket_error(SOCKET_TYPE s)
 int host_socket_option(TrapContext *ctx, SB, SOCKET_TYPE s,
 	uae_u32 level, uae_u32 name, bsdsock_option *option, bool get)
 {
+#ifdef __APPLE__
+	if (get && level == 0xffff && name == 0x1008) { /* SO_TYPE */
+		std::lock_guard<std::mutex> guard(socket_metadata_mutex);
+		if (icmp_datagram_sockets.count(s)) {
+			option->value[0] = SOCK_RAW;
+			return 0;
+		}
+	}
+#endif
 	if (get && level == 0xffff && name == 2) {
 		option->value[0] = is_listener(s);
 		return 0;
@@ -1657,7 +1695,7 @@ int host_CloseSocket(TrapContext *ctx, SB, int sd)
 		return 0;
 
 	bsdsock_forget_socket_error(s);
-	set_listener(s, false);
+	forget_socket_metadata(s);
 	retval = close_socket (s);
 	SETERRNO;
 	releasesock (ctx, sb, sd + 1);

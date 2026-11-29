@@ -41,6 +41,28 @@ int main(void)
     SocketBase = OpenLibrary("bsdsocket.library", 4);
     if (!SocketBase) return 20;
     SocketBaseTags(SBTM_SETVAL(SBTC_ERRNOLONGPTR), (ULONG)&socket_errno, TAG_DONE);
+    {
+        int raw = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+        if (raw >= 0) {
+            int alias = Dup2Socket(raw, -1);
+            CHECK(alias >= 0);
+            length = 4; value = 0;
+            CHECK(getsockopt(raw, SOL_SOCKET, SO_TYPE, &value, &length) == 0 && value == SOCK_RAW);
+            CHECK(CloseSocket(raw) == 0);
+            if (alias >= 0) {
+                length = 4; value = 0;
+                CHECK(getsockopt(alias, SOL_SOCKET, SO_TYPE, &value, &length) == 0 && value == SOCK_RAW);
+                CloseSocket(alias);
+            }
+            raw = socket(AF_INET, SOCK_DGRAM, 0);
+            CHECK(raw >= 0);
+            length = 4; value = 0;
+            CHECK(getsockopt(raw, SOL_SOCKET, SO_TYPE, &value, &length) == 0 && value == SOCK_DGRAM);
+            CloseSocket(raw);
+        } else {
+            printf("SKIP: host denies raw ICMP sockets\n");
+        }
+    }
     CHECK(SocketBaseTags(SBTM_SETREF(SBTC_DTABLESIZE), (ULONG)&size, TAG_DONE) == 0);
     size = 0;
     CHECK(SocketBaseTags(SBTM_GETREF(SBTC_DTABLESIZE), (ULONG)&size, TAG_DONE) == 0);
