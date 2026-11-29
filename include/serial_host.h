@@ -17,7 +17,7 @@ enum {
 int setbaud(int baud, int origbaud);
 void getserstat(int *status);
 void setserstat(int mask, int onoff);
-int readser(int *buffer);
+int readser(uae_u8 *buffer);
 int readseravail(bool *breakcond);
 void flushser(void);
 void writeser(int c);

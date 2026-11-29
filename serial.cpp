@@ -71,6 +71,7 @@ static bool gotlogwrite;
 static evt_t lastbitcycle;
 static int serial_recv_previous, serial_send_previous;
 static int serdatr_last_got;
+static uae_u8 ninebitdata;
 int serdev;
 int seriallog = 0, log_sercon = 0;
 int serial_enet;
@@ -341,8 +342,7 @@ static void checkreceive_enet (void)
 static void checkreceive_serial (void)
 {
 #ifdef SERIAL_PORT
-	static int ninebitdata;
-	int recdata;
+	uae_u8 recdata;
 
 	if (!canreceive()) {
 		return;
@@ -820,7 +820,7 @@ static void flushqueue(void)
 	}
 	for (;;) {
 		bool breakcond;
-		int recdata;
+		uae_u8 recdata;
 		if (!readseravail(&breakcond)) {
 			break;
 		}
@@ -1246,6 +1246,7 @@ void serial_open (void)
 	}
 	serdev = 1;
 	ser_accurate = currprefs.cpu_memory_cycle_exact || (currprefs.cpu_model <= 68020 && currprefs.cpu_compatible && currprefs.m68k_speed == 0);
+	ninebitdata = 0;
 #endif
 }
 

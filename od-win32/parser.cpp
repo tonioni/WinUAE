@@ -1321,7 +1321,7 @@ void flushser(void)
 		PurgeComm(hCom, PURGE_RXCLEAR);
 	} else {
 		while (readseravail(NULL)) {
-			int data;
+			uae_u8 data;
 			if (readser(&data) <= 0)
 				break;
 		}
@@ -1373,7 +1373,7 @@ int readseravail(bool *breakcond)
 	return 0;
 }
 
-int readser (int *buffer)
+int readser(uae_u8 *buffer)
 {
 	COMSTAT ComStat;
 	DWORD dwErrorFlags;
@@ -1385,7 +1385,7 @@ int readser (int *buffer)
 			buf[0] = 0;
 			int err = recv (serialconn, buf, 1, 0);
 			if (err == 1) {
-				*buffer = buf[0];
+				*buffer = (uae_u8)buf[0];
 				//write_log(_T(" %02X "), buf[0]);
 				return 1;
 			} else {
@@ -1394,9 +1394,10 @@ int readser (int *buffer)
 		}
 		return 0;
 	} else if (midi_ready) {
-		*buffer = getmidibyte ();
-		if (*buffer < 0)
+		int v = getmidibyte ();
+		if (v < 0)
 			return 0;
+		*buffer = (uae_u8)v;
 		return 1;
 	} else {
 		if (!currprefs.use_serial)
