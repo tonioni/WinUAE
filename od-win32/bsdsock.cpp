@@ -21,6 +21,7 @@
 
 #include <process.h>
 #include <vector>
+#include <map>
 #include <cstddef>
 #include <iphlpapi.h>
 
@@ -42,6 +43,17 @@
 struct bsdsock_host_data {
 	unsigned int *messages;
 };
+
+/* Winsock retains terminal TCP errors even after SO_ERROR is read. BSD
+ * consumes them. Keep this separate from asynchronous event delivery. */
+static std::map<SOCKET, int> reported_stream_errors;
+
+static void forget_windows_socket_error(SOCKET s)
+{
+	bsdsock_guard guard;
+	reported_stream_errors.erase(s);
+	bsdsock_forget_socket_error(s);
+}
 
 int rawsockets = 0;
 static int hWndSelector = 0; /* Set this to zero to get hSockWnd */
@@ -326,7 +338,7 @@ int host_sbinit(TrapContext *ctx, SB)
 
 void host_closesocketquick(SOCKET s)
 {
-	bsdsock_forget_socket_error(s);
+	forget_windows_socket_error(s);
 	BOOL b = 1;
 
 	if(s) {
@@ -408,7 +420,10 @@ static void sockmsg(unsigned int msg, WPARAM wParam, LPARAM lParam)
 			// error?
 			if (WSAGETSELECTERROR(lParam)) {
 				fmask |= REP_ERROR;
-				bsdsock_save_socket_error((SOCKET)wParam, WSAGETSELECTERROR(lParam) - WSABASEERR);
+				int error = WSAGETSELECTERROR(lParam);
+				auto reported = reported_stream_errors.find((SOCKET)wParam);
+				if (reported == reported_stream_errors.end() || reported->second != error)
+					bsdsock_save_socket_error((SOCKET)wParam, error - WSABASEERR);
 			}
 
 			bsdsock_post_event(sb, sdi, fmask);
@@ -889,6 +904,7 @@ void host_connect(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namele
 	address.sin_port = htons(value.port);
 	address.sin_addr.s_addr = htonl(value.address);
 	bsdsock_deadline deadline(socket_timeout(s, false));
+	forget_windows_socket_error(s);
 	sb->resultval = connect(s, (sockaddr*)&address, sizeof(address));
 	if (sb->resultval == 0)
 		return;
@@ -1248,10 +1264,23 @@ int host_socket_events(TrapContext *ctx, SB, int sd, SOCKET_TYPE s, int events)
 
 int host_socket_error(SOCKET_TYPE s)
 {
+	bsdsock_guard guard;
 	int error = 0;
 	int length = sizeof(error);
 	if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char*)&error, &length) < 0)
 		return WSAGetLastError() - WSABASEERR;
+	int type = 0;
+	length = sizeof(type);
+	if (!getsockopt(s, SOL_SOCKET, SO_TYPE, (char*)&type, &length) && type == SOCK_STREAM) {
+		if (!error) {
+			reported_stream_errors.erase(s);
+		} else {
+			auto reported = reported_stream_errors.find(s);
+			if (reported != reported_stream_errors.end() && reported->second == error)
+				return 0;
+			reported_stream_errors[s] = error;
+		}
+	}
 	return error ? error - WSABASEERR : 0;
 }
 
@@ -1579,7 +1608,7 @@ int host_CloseSocket(TrapContext *ctx, SB, int sd)
 
 			shutdown(s,1);
 			if (!closesocket(s)) {
-				bsdsock_forget_socket_error(s);
+				forget_windows_socket_error(s);
 				releasesock(ctx, sb, sd);
 				BSDTRACE((_T("OK\n")));
 				return 0;
