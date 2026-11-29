@@ -241,7 +241,7 @@ static int serial_read_byte(int *out)
 	return 0;
 }
 
-int readser(int *buffer)
+int readser(uae_u8 *buffer)
 {
 	for (;;) {
 		int value;
@@ -375,7 +375,7 @@ void writeser(int c)
 
 void flushser(void)
 {
-	int data;
+	uae_u8 data;
 	while (readseravail(NULL) && readser(&data)) {
 	}
 }
