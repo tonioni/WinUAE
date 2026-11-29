@@ -13,12 +13,19 @@
 
 #include <assert.h>
 #include <stddef.h>
+#include <mutex>
+#include <algorithm>
+#include <vector>
+#include <map>
 
 #include "options.h"
 #include "memory.h"
 #include "autoconf.h"
 #include "traps.h"
 #include "bsdsocket.h"
+#include "bsdsocket_host.h"
+#include "bsdsocket_results.h"
+#include "bsdsocket_netdb.h"
 #include "threaddep/thread.h"
 #include "native2amiga.h"
 #include "debug.h"
@@ -44,6 +51,58 @@ struct sockd {
 static long curruniqid = 65536;
 static struct sockd *sockdata;
 
+static std::recursive_mutex socket_lock;
+static std::map<SOCKET_TYPE, int> socket_errors;
+
+void bsdsock_save_socket_error(SOCKET_TYPE socket, int error)
+{
+	std::lock_guard<std::recursive_mutex> guard(socket_lock);
+	if (error)
+		socket_errors[socket] = error;
+}
+
+void bsdsock_forget_socket_error(SOCKET_TYPE socket)
+{
+	std::lock_guard<std::recursive_mutex> guard(socket_lock);
+	socket_errors.erase(socket);
+}
+
+int bsdsock_get_socket_error(SOCKET_TYPE socket)
+{
+	std::lock_guard<std::recursive_mutex> guard(socket_lock);
+	auto found = socket_errors.find(socket);
+	if (found != socket_errors.end()) {
+		int error = found->second;
+		socket_errors.erase(found);
+		/* A window notification may leave the native error pending too. */
+		host_socket_error(socket);
+		return error;
+	}
+	return host_socket_error(socket);
+}
+
+int bsdsock_poll_socket_error(SOCKET_TYPE socket)
+{
+	std::lock_guard<std::recursive_mutex> guard(socket_lock);
+	auto found = socket_errors.find(socket);
+	if (found != socket_errors.end())
+		return found->second;
+	int error = host_socket_error(socket);
+	if (error)
+		socket_errors[socket] = error;
+	return error;
+}
+
+void locksigqueue(void)
+{
+	socket_lock.lock();
+}
+
+void unlocksigqueue(void)
+{
+	socket_lock.unlock();
+}
+
 uae_u32 strncpyha(TrapContext *ctx, uae_u32 dst, const uae_char *src, int size)
 {
 	uae_u32 res = dst;
@@ -68,7 +127,7 @@ uae_u32 addstr(TrapContext *ctx, uae_u32 * dst, const TCHAR *src)
 	char *s = ua(src);
 	len = uaestrlen(s) + 1;
 	if (trap_is_indirect()) {
-		trap_put_bytes(ctx, dst, res, len);
+		trap_put_bytes(ctx, s, res, len);
 	} else {
 		strcpyha_safe (*dst, s);
 	}
@@ -82,7 +141,7 @@ uae_u32 addstr_ansi(TrapContext *ctx, uae_u32 * dst, const uae_char *src)
 	int len;
 	len = uaestrlen (src) + 1;
 	if (trap_is_indirect()) {
-		trap_put_bytes(ctx, dst, res, len);
+		trap_put_bytes(ctx, src, res, len);
 	} else {
 		strcpyha_safe (*dst, src);
 	}
@@ -196,8 +255,10 @@ bool checksd(TrapContext *ctx, SB, int sd)
 			}
 		}
 		for (iCounter  = 0; iCounter < SOCKPOOLSIZE; iCounter++) {
-			if (sockdata[iCounter].sockpoolids != UNIQUE_ID && s == sockdata[iCounter].sockpoolsocks)
+			if (sockdata[iCounter].sockpoolids != UNIQUE_ID && s == sockdata[iCounter].sockpoolsocks) {
+				releasesock(ctx, sb, sd);
 				return true;
+			}
 		}
 		/* ReleaseCopyOfSocket() shares the native socket with other tasks and
 		 * ObtainSocket() drops the pool entry, so another task may still hold
@@ -225,16 +286,10 @@ void setsd(TrapContext *ctx, SB, int sd, SOCKET_TYPE s)
 }
 
 /* Socket descriptor/opaque socket handle management */
-int getsd (TrapContext *ctx, SB, SOCKET_TYPE s)
+static int alloc_descriptor(TrapContext *ctx, SB, SOCKET_TYPE s)
 {
 	int i, fdcb;
 	SOCKET_TYPE *dt = sb->dtable;
-
-	/* return socket descriptor if already exists */
-	for (i = sb->dtablesize; i--;) {
-		if (dt[i] == s)
-			return i + 1;
-	}
 
 	/* create new table entry */
 	fdcb = 0;
@@ -271,6 +326,15 @@ int getsd (TrapContext *ctx, SB, SOCKET_TYPE s)
 	return -1;
 }
 
+int getsd(TrapContext *ctx, SB, SOCKET_TYPE s)
+{
+	for (int i = 0; i < sb->dtablesize; i++) {
+		if (sb->dtable[i] == s)
+			return i + 1;
+	}
+	return alloc_descriptor(ctx, sb, s);
+}
+
 SOCKET_TYPE getsock (TrapContext *ctx, SB, int sd)
 {
 	if ((unsigned int) (sd - 1) >= (unsigned int) sb->dtablesize) {
@@ -301,7 +365,7 @@ SOCKET_TYPE getsock (TrapContext *ctx, SB, int sd)
 			trap_get_string(ctx, name1, ot1, sizeof name1);
 			if (strcmp(name, name1) == 0) {
 				// Task with same name already exists -> use same dtable
-				if (sb1->dtable[sd - 1] != INVALID_SOCKET)
+				if (sd <= sb1->dtablesize && sb1->dtable[sd - 1] != INVALID_SOCKET)
 					return sb1->dtable[sd - 1];
 			}
 			nsb = sb1->next;
@@ -314,6 +378,7 @@ void releasesock (TrapContext *ctx, SB, int sd)
 {
 	if ((unsigned int) (sd - 1) < (unsigned int) sb->dtablesize) {
 		sb->dtable[sd - 1] = -1;
+		sb->ftable[sd - 1] = 0;
 		callfdcallback(ctx, sb, sd - 1, FDCB_FREE);
 	}
 }
@@ -343,6 +408,18 @@ void addtosigqueue (SB, int events)
 	bsd_int_requested |= 1;
 
 	unlocksigqueue ();
+}
+
+void bsdsock_post_event(SB, int sd, int events)
+{
+	std::lock_guard<std::recursive_mutex> guard(socket_lock);
+	if (sd < 0 || sd >= sb->dtablesize || sb->dtable[sd] == INVALID_SOCKET)
+		return;
+	events &= sb->ftable[sd] & REP_ALL;
+	if (events) {
+		sb->ftable[sd] |= events << 8;
+		addtosigqueue(sb, 1);
+	}
 }
 
 
@@ -390,7 +467,8 @@ void waitsig (TrapContext *ctx, SB)
 void cancelsig (TrapContext *ctx, SB)
 {
 	locksigqueue ();
-	if (sb->dosignal)
+	sb->sigstosend &= ~(1U << sb->signal);
+	if (sb->dosignal && !sb->sigstosend)
 		sb->dosignal = 2;
 	unlocksigqueue ();
 
@@ -421,9 +499,17 @@ static struct socketbase *alloc_socketbase (TrapContext *ctx)
 //		trap_get_dreg(ctx, 1) = 0;
 
 		sb->dtablesize = DEFAULT_DTABLE_SIZE;
-		/* @@@ check malloc() result */
 		sb->dtable = xmalloc(SOCKET, sb->dtablesize);
 		sb->ftable = xcalloc(int, sb->dtablesize);
+		if (!sb->dtable || !sb->ftable) {
+			xfree(sb->dtable);
+			xfree(sb->ftable);
+
+			trap_call_add_dreg(ctx, 0, sb->signal);
+			trap_call_lib(ctx, sb->sysbase, -0x150);
+			xfree(sb);
+			return NULL;
+		}
 
 		for (i = sb->dtablesize; i--;)
 			sb->dtable[i] = INVALID_SOCKET;
@@ -434,7 +520,13 @@ static struct socketbase *alloc_socketbase (TrapContext *ctx)
 		sb->logmask = 0xff;
 
 		if (!host_sbinit(ctx, sb)) {
-			/* @@@ free everything   */
+			xfree(sb->dtable);
+			xfree(sb->ftable);
+
+			trap_call_add_dreg(ctx, 0, sb->signal);
+			trap_call_lib(ctx, sb->sysbase, -0x150);
+			xfree(sb);
+			return NULL;
 		}
 
 		locksigqueue();
@@ -460,6 +552,17 @@ static void free_socketbase (TrapContext *ctx)
 	struct socketbase *sb, *nsb;
 
 	if ((sb = get_socketbase (ctx)) != NULL) {
+		/* Stop native producers before freeing their signal or guest buffers. */
+		host_sbcleanup(sb);
+		for (int i = 0; i < sb->dtablesize; i++) {
+			SOCKET_TYPE s = sb->dtable[i];
+			if (s != INVALID_SOCKET && s != (SOCKET_TYPE)-2) {
+				if (!checksd(ctx, sb, i + 1)) {
+					host_closesocketquick(s);
+					releasesock(ctx, sb, i + 1);
+				}
+			}
+		}
 		trap_call_add_dreg(ctx, 0, sb->signal);
 		trap_call_lib(ctx, sb->sysbase, -0x150); /* FreeSignal */
 
@@ -468,6 +571,9 @@ static void free_socketbase (TrapContext *ctx)
 			trap_call_add_dreg(ctx, 0, sb->hostentsize);
 			trap_call_lib(ctx, sb->sysbase, -0xD2); /* FreeMem */
 
+		}
+		if (sb->netent) {
+			uae_FreeMem(ctx, sb->netent, sb->netentsize, sb->sysbase);
 		}
 		if (sb->protoent) {
 			trap_call_add_areg(ctx, 1, sb->protoent);
@@ -481,10 +587,9 @@ static void free_socketbase (TrapContext *ctx)
 			trap_call_lib(ctx, sb->sysbase, -0xD2); /* FreeMem */
 
 		}
-		host_sbcleanup (sb);
-
 		free (sb->dtable);
 		free (sb->ftable);
+
 
 		locksigqueue ();
 
@@ -501,11 +606,11 @@ static void free_socketbase (TrapContext *ctx)
 
 #if 1
 		if (sb == sbsigqueue)
-			sbsigqueue = sb->next;
+			sbsigqueue = sb->nextsig;
 		else {
-			for (nsb = sbsigqueue; nsb; nsb = nsb->next) {
-				if (sb == nsb->next) {
-					nsb->next = sb->next;
+			for (nsb = sbsigqueue; nsb; nsb = nsb->nextsig) {
+				if (sb == nsb->nextsig) {
+					nsb->nextsig = sb->nextsig;
 					break;
 				}
 			}
@@ -653,20 +758,14 @@ static uae_u32 REGPARAM2 bsdsocklib_recv (TrapContext *ctx)
 static uae_u32 REGPARAM2 bsdsocklib_shutdown (TrapContext *ctx)
 {
 	struct socketbase *sb = get_socketbase (ctx);
-#ifndef _WIN32
-	sb->context = ctx;
-#endif
-	return host_shutdown (sb, trap_get_dreg(ctx, 0), trap_get_dreg(ctx, 1));
+	return host_shutdown (ctx, sb, trap_get_dreg(ctx, 0), trap_get_dreg(ctx, 1));
 }
 
 /* setsockopt(s, level, optname, optval, optlen)(d0/d1/d2/a0/d3) */
 static uae_u32 REGPARAM2 bsdsocklib_setsockopt (TrapContext *ctx)
 {
 	struct socketbase *sb = get_socketbase (ctx);
-#ifndef _WIN32
-	sb->context = ctx;
-#endif
-	host_setsockopt (sb, trap_get_dreg(ctx, 0), trap_get_dreg(ctx, 1), trap_get_dreg(ctx, 2),
+	host_setsockopt (ctx, sb, trap_get_dreg(ctx, 0), trap_get_dreg(ctx, 1), trap_get_dreg(ctx, 2),
 		trap_get_areg(ctx, 0), trap_get_dreg(ctx, 3));
 	return sb->resultval;
 }
@@ -731,45 +830,50 @@ static uae_u32 REGPARAM2 bsdsocklib_SetSocketSignals (TrapContext *ctx)
 }
 
 /* SetDTableSize(size)(d0) */
-static uae_u32 bsdsocklib_SetDTableSize (SB, int newSize)
+static uae_u32 bsdsocklib_SetDTableSize (TrapContext *ctx, SB, int newSize)
 {
-	TrapContext *ctx = NULL;
-	int *newdtable;
+	SOCKET_TYPE *newdtable;
 	int *newftable;
-	unsigned int *newmtable;
 	int i;
 
-	if (newSize < sb->dtablesize) {
+	if (newSize <= 0 || newSize > 65536) {
+		bsdsocklib_seterrno(ctx, sb, 22);
+		return -1;
+	}
+	if (newSize <= sb->dtablesize) {
 		/* I don't support lowering the size */
 		return 0;
 	}
 
-	newdtable = xcalloc (int, newSize);
+	newdtable = xcalloc (SOCKET_TYPE, newSize);
 	newftable = xcalloc (int, newSize);
-	newmtable = xcalloc (unsigned int, newSize);
 
-	if (newdtable == NULL || newftable == NULL || newmtable == NULL) {
+	if (newdtable == NULL || newftable == NULL) {
 		sb->resultval = -1;
-		bsdsocklib_seterrno(ctx, sb, ENOMEM);
+		bsdsocklib_seterrno(ctx, sb, 12);
 		xfree(newdtable);
 		xfree(newftable);
-		xfree(newmtable);
 		return -1;
 	}
 
+	std::lock_guard<std::recursive_mutex> guard(socket_lock);
+	if (!host_sbresize(sb, newSize)) {
+		xfree(newdtable);
+		xfree(newftable);
+		bsdsocklib_seterrno(ctx, sb, 12);
+		return -1;
+	}
 	memcpy (newdtable, sb->dtable, sb->dtablesize * sizeof(*sb->dtable));
 	memcpy (newftable, sb->ftable, sb->dtablesize * sizeof(*sb->ftable));
-	memcpy (newmtable, sb->mtable, sb->dtablesize * sizeof(*sb->mtable));
-	for (i = sb->dtablesize + 1; i < newSize; i++)
-		newdtable[i] = -1;
+	for (i = sb->dtablesize; i < newSize; i++)
+		newdtable[i] = INVALID_SOCKET;
 
 	sb->dtablesize = newSize;
 	xfree(sb->dtable);
 	xfree(sb->ftable);
-	xfree(sb->mtable);
-	sb->dtable = (SOCKET*)newdtable;
+
+	sb->dtable = newdtable;
 	sb->ftable = newftable;
-	sb->mtable = newmtable;
 	sb->resultval = 0;
 	return 0;
 }
@@ -1028,22 +1132,36 @@ static uae_u32 REGPARAM2 bsdsocklib_inet_addr (TrapContext *ctx)
 /* Inet_LnaOf(in)(d0) */
 static uae_u32 REGPARAM2 bsdsocklib_Inet_LnaOf (TrapContext *ctx)
 {
-	write_log (_T("bsdsocket: UNSUPPORTED: Inet_LnaOf()\n"));
-	return 0;
+	uae_u32 address = trap_get_dreg(ctx, 0);
+	if (!(address & 0x80000000))
+		return address & 0x00ffffff;
+	if ((address & 0xc0000000) == 0x80000000)
+		return address & 0x0000ffff;
+	return address & 0x000000ff;
 }
 
 /* Inet_NetOf(in)(d0) */
 static uae_u32 REGPARAM2 bsdsocklib_Inet_NetOf (TrapContext *ctx)
 {
-	write_log (_T("bsdsocket: UNSUPPORTED: Inet_NetOf()\n"));
-	return 0;
+	uae_u32 address = trap_get_dreg(ctx, 0);
+	if (!(address & 0x80000000))
+		return address >> 24;
+	if ((address & 0xc0000000) == 0x80000000)
+		return address >> 16;
+	return address >> 8;
 }
 
 /* Inet_MakeAddr(net, host)(d0/d1) */
 static uae_u32 REGPARAM2 bsdsocklib_Inet_MakeAddr (TrapContext *ctx)
 {
-	write_log (_T("bsdsocket: UNSUPPORTED: Inet_MakeAddr()\n"));
-	return 0;
+	uae_u32 net = trap_get_dreg(ctx, 0), host = trap_get_dreg(ctx, 1);
+	if (net < 128)
+		return (net << 24) | (host & 0x00ffffff);
+	if (net < 65536)
+		return (net << 16) | (host & 0x0000ffff);
+	if (net < 16777216)
+		return (net << 8) | (host & 0x000000ff);
+	return net | host;
 }
 
 /* inet_network(cp)(a0) */
@@ -1069,18 +1187,55 @@ static uae_u32 REGPARAM2 bsdsocklib_gethostbyaddr (TrapContext *ctx)
 	return sb->sb_herrno ? 0 : sb->hostent;
 }
 
+static uae_u32 lookup_network(TrapContext *ctx, socketbase *sb,
+	const char *name, uae_u32 network, int type)
+{
+	bsdsock_netent entry;
+	if (type != 2) { /* AF_INET */
+		bsdsocklib_seterrno(ctx, sb, 47); /* EAFNOSUPPORT */
+		bsdsocklib_setherrno(ctx, sb, 3); /* NO_RECOVERY */
+		return 0;
+	}
+	if (!host_getnetbynameaddr(name, network, &entry)) {
+		bsdsocklib_seterrno(ctx, sb, 0);
+		bsdsocklib_setherrno(ctx, sb, 1); /* HOST_NOT_FOUND */
+		return 0;
+	}
+	std::vector<const char*> aliases;
+	for (const auto &alias : entry.aliases)
+		aliases.push_back(alias.c_str());
+	aliases.push_back(NULL);
+	return bsdsock_copy_netent(ctx, sb, entry.name.c_str(), aliases.data(),
+		type, entry.network) ? sb->netent : 0;
+}
+
 /* getnetbyname(name)(a0) */
 static uae_u32 REGPARAM2 bsdsocklib_getnetbyname (TrapContext *ctx)
 {
-	write_log (_T("bsdsocket: UNSUPPORTED: getnetbyname()\n"));
+	socketbase *sb = get_socketbase(ctx);
+	uaecptr address = trap_get_areg(ctx, 0);
+	char name[256];
+	for (unsigned int i = 0; i < sizeof name; i++) {
+		if (!address || address > 0xffffffffU - i ||
+			!trap_valid_address(ctx, address + i, 1)) {
+			bsdsocklib_seterrno(ctx, sb, 14); /* EFAULT */
+			bsdsocklib_setherrno(ctx, sb, 3);
+			return 0;
+		}
+		name[i] = trap_get_byte(ctx, address + i);
+		if (!name[i])
+			return lookup_network(ctx, sb, name, 0, 2);
+	}
+	bsdsocklib_seterrno(ctx, sb, 63); /* ENAMETOOLONG */
+	bsdsocklib_setherrno(ctx, sb, 3);
 	return 0;
 }
 
 /* getnetbyaddr(net, type)(d0/d1) */
 static uae_u32 REGPARAM2 bsdsocklib_getnetbyaddr (TrapContext *ctx)
 {
-	write_log (_T("bsdsocket: UNSUPPORTED: getnetbyaddr()\n"));
-	return 0;
+	return lookup_network(ctx, get_socketbase(ctx), NULL,
+		trap_get_dreg(ctx, 0), trap_get_dreg(ctx, 1));
 }
 
 /* getservbyname(name, proto)(a0/a1) */
@@ -1120,7 +1275,33 @@ static uae_u32 REGPARAM2 bsdsocklib_getprotobynumber (TrapContext *ctx)
 static uae_u32 REGPARAM2 bsdsocklib_Dup2Socket (TrapContext *ctx)
 {
 	struct socketbase *sb = get_socketbase (ctx);
-	return host_dup2socket(ctx, sb, trap_get_dreg(ctx, 0), trap_get_dreg(ctx, 1));
+	int from = trap_get_dreg(ctx, 0), to = trap_get_dreg(ctx, 1);
+	if (from < 0 || from >= sb->dtablesize || to < -1 || to >= sb->dtablesize) {
+		bsdsocklib_seterrno(ctx, sb, 9);
+		return -1;
+	}
+	SOCKET_TYPE s = getsock(ctx, sb, from + 1);
+	if (s == INVALID_SOCKET || s == (SOCKET_TYPE)-2) {
+		bsdsocklib_seterrno(ctx, sb, 9);
+		return -1;
+	}
+	if (from == to)
+		return to;
+	int flags = sb->ftable[from] & ~(REP_ALL | SET_ALL | SF_BLOCKINGINPROGRESS);
+	if (to == -1) {
+		to = alloc_descriptor(ctx, sb, s) - 1;
+		if (to < 0)
+			return -1;
+	} else if (sb->dtable[to] == (SOCKET_TYPE)-2) {
+		bsdsocklib_seterrno(ctx, sb, 9);
+		return -1;
+	} else if (sb->dtable[to] != INVALID_SOCKET) {
+		if (host_CloseSocket(ctx, sb, to) < 0)
+			return -1;
+	}
+	sb->ftable[to] = flags;
+	setsd(ctx, sb, to + 1, s);
+	return to;
 }
 
 #if 0
@@ -1140,8 +1321,8 @@ struct msghdr {
 };
 #endif
 
-#define MSG_EOR		0x08	/* data completes record */
-#define	MSG_TRUNC	0x10	/* data discarded before delivery */
+#define AMIGA_MSG_EOR		0x08	/* data completes record */
+#define	AMIGA_MSG_TRUNC	0x10	/* data discarded before delivery */
 
 static uae_u32 REGPARAM2 bsdsocklib_sendmsg (TrapContext *ctx)
 {
@@ -1154,14 +1335,33 @@ static uae_u32 REGPARAM2 bsdsocklib_sendmsg (TrapContext *ctx)
 	if (s == INVALID_SOCKET)
 		return -1;
 
+	if (!msg || !trap_valid_address(ctx, msg, 28)) {
+		bsdsocklib_seterrno(ctx, sb, 14);
+		return -1;
+	}
 	int iovlen = trap_get_long(ctx, msg + 12);
 	int total = 0;
 	uaecptr iovec = trap_get_long(ctx, msg + 8);
+	if (iovlen < 0 || iovlen > 1024) {
+		bsdsocklib_seterrno(ctx, sb, 22);
+		return -1;
+	}
+	if (iovlen && (!iovec || !trap_valid_address(ctx, iovec, iovlen * 8))) {
+		bsdsocklib_seterrno(ctx, sb, 14);
+		return -1;
+	}
 	for (int i = 0; i < iovlen; i++) {
 		uaecptr iovecp = iovec + i * 8;
 		int cnt = trap_get_long(ctx, iovecp + 4);
-		if (total + cnt < total)
+		if (cnt < 0 || cnt > 0x7fffffff - total) {
+			bsdsocklib_seterrno(ctx, sb, 22);
 			return -1;
+		}
+		uaecptr address = trap_get_long(ctx, iovecp);
+		if (cnt && (!address || !trap_valid_address(ctx, address, cnt))) {
+			bsdsocklib_seterrno(ctx, sb, 14);
+			return -1;
+		}
 		total += cnt;
 	}
 	if (total < 0) {
@@ -1175,7 +1375,7 @@ static uae_u32 REGPARAM2 bsdsocklib_sendmsg (TrapContext *ctx)
 		}
 		// control is not supported
 	}
-	uae_u8 *data = xmalloc(uae_u8, total);
+	uae_u8 *data = xmalloc(uae_u8, total ? total : 1);
 	if (!data) {
 		bsdsocklib_seterrno(ctx, sb, 55); // ENOBUFS
 		return -1;
@@ -1188,7 +1388,7 @@ static uae_u32 REGPARAM2 bsdsocklib_sendmsg (TrapContext *ctx)
 		p += cnt;
 	}
 	uaecptr to = trap_get_long(ctx, msg + 0);
-	host_sendto(ctx, sb, sd, 0, data, total, flags, to, msg + 4);
+	host_sendto(ctx, sb, sd, 0, data, total, flags, to, trap_get_long(ctx, msg + 4));
 	xfree(data);
 	return sb->resultval;
 }
@@ -1204,22 +1404,41 @@ static uae_u32 REGPARAM2 bsdsocklib_recvmsg (TrapContext *ctx)
 	if (s == INVALID_SOCKET)
 		return -1;
 
-	uae_u32 msg_flags = trap_get_long(ctx, msg + 24);
+	uae_u32 msg_flags = 0;
+	if (!msg || !trap_valid_address(ctx, msg, 28)) {
+		bsdsocklib_seterrno(ctx, sb, 14);
+		return -1;
+	}
 	int iovlen = trap_get_long(ctx, msg + 12);
 	int total = 0;
 	uaecptr iovec = trap_get_long(ctx, msg + 8);
+	if (iovlen < 0 || iovlen > 1024) {
+		bsdsocklib_seterrno(ctx, sb, 22);
+		return -1;
+	}
+	if (iovlen && (!iovec || !trap_valid_address(ctx, iovec, iovlen * 8))) {
+		bsdsocklib_seterrno(ctx, sb, 14);
+		return -1;
+	}
 	for (int i = 0; i < iovlen; i++) {
 		uaecptr iovecp = iovec + i * 8;
 		int cnt = trap_get_long(ctx, iovecp + 4);
-		if (total + cnt < total)
+		if (cnt < 0 || cnt > 0x7fffffff - total) {
+			bsdsocklib_seterrno(ctx, sb, 22);
 			return -1;
+		}
+		uaecptr address = trap_get_long(ctx, iovecp);
+		if (cnt && (!address || !trap_valid_address(ctx, address, cnt))) {
+			bsdsocklib_seterrno(ctx, sb, 14);
+			return -1;
+		}
 		total += cnt;
 	}
 	if (total < 0) {
 		bsdsocklib_seterrno(ctx, sb, 22); // EINVAL
 		return -1;
 	}
-	uae_u8 *data = xmalloc(uae_u8, total);
+	uae_u8 *data = xmalloc(uae_u8, total ? total : 1);
 	if (!data) {
 		bsdsocklib_seterrno(ctx, sb, 55); // ENOBUFS
 		return -1;
@@ -1241,9 +1460,9 @@ static uae_u32 REGPARAM2 bsdsocklib_recvmsg (TrapContext *ctx)
 			total2 += cnt;
 		}
 		if (total2 == sb->resultval)
-			msg_flags |= MSG_EOR;
-		if (total > 0 && (sb->ftable[sd - 1] & SF_DGRAM))
-			msg_flags |= MSG_TRUNC;
+			msg_flags |= AMIGA_MSG_EOR;
+		if (total > 0 && (sb->ftable[sd] & SF_DGRAM))
+			msg_flags |= AMIGA_MSG_TRUNC;
 		trap_put_long(ctx, msg + 24, msg_flags);
 	}
 	xfree(data);
@@ -1589,9 +1808,11 @@ static uae_u32 REGPARAM2 bsdsocklib_SocketBaseTagList(TrapContext *ctx)
 				case SBTC_DTABLESIZE:
 					BSDTRACE ((_T("SBTC_DTABLESIZE),0x%x"), currval));
 					if (currtag & 1) {
-						bsdsocklib_SetDTableSize(sb, currval);
+						uae_u32 size = currtag & 0x8000 ? trap_get_long(ctx, currval) : currval;
+						if (bsdsocklib_SetDTableSize(ctx, sb, size) != 0)
+							goto done;
 					} else {
-						put_long (tagptr + 4, sb->dtablesize);
+						tagcopy(ctx, currtag, currval, tagptr, (uae_u32*)&sb->dtablesize);
 					}
 					break;
 
@@ -1776,8 +1997,8 @@ done:
 
 static uae_u32 REGPARAM2 bsdsocklib_GetSocketEvents(TrapContext *ctx)
 {
-#ifdef _WIN32
 	struct socketbase *sb = get_socketbase(ctx);
+	std::lock_guard<std::recursive_mutex> guard(socket_lock);
 	int i;
 	int flags;
 	uae_u32 ptr = trap_get_areg(ctx, 0);
@@ -1788,17 +2009,16 @@ static uae_u32 REGPARAM2 bsdsocklib_GetSocketEvents(TrapContext *ctx)
 		if (sb->eventindex >= sb->dtablesize)
 			sb->eventindex = 0;
 
-		if (sb->mtable[sb->eventindex]) {
+		if (sb->dtable[sb->eventindex] != INVALID_SOCKET) {
 			flags = sb->ftable[sb->eventindex] & SET_ALL;
 			if (flags) {
 				sb->ftable[sb->eventindex] &= ~SET_ALL;
 				trap_put_long(ctx, trap_get_areg(ctx, 0), flags >> 8);
 				BSDTRACE ((_T("%d (0x%x)\n"), sb->eventindex + 1, flags >> 8));
-				return sb->eventindex; // xxx
+				return sb->eventindex++;
 			}
 		}
 	}
-#endif
 	BSDTRACE ((_T("-1\n")));
 	return -1;
 }
@@ -1911,6 +2131,7 @@ void bsdlib_reset (void)
 {
 	SB, *nsb;
 	int i;
+	std::vector<SOCKET_TYPE> sockets;
 
 	if (!SockLibBase)
 		return;
@@ -1924,9 +2145,15 @@ void bsdlib_reset (void)
 
 		write_log (_T("BSDSOCK: cleanup start socket %p\n"), sb);
 		host_sbcleanup (sb);
+		for (i = 0; i < sb->dtablesize; i++) {
+			SOCKET_TYPE s = sb->dtable[i];
+			if (s != INVALID_SOCKET && s != (SOCKET_TYPE)-2)
+				sockets.push_back(s);
+		}
 
 		free (sb->dtable);
 		free (sb->ftable);
+
 
 		free (sb);
 	}
@@ -1940,10 +2167,14 @@ void bsdlib_reset (void)
 	for (i = 0; i < SOCKPOOLSIZE; i++) {
 		if (sockdata[i].sockpoolids != UNIQUE_ID) {
 			sockdata[i].sockpoolids = UNIQUE_ID;
-			host_closesocketquick (sockdata[i].sockpoolsocks);
+			sockets.push_back(sockdata[i].sockpoolsocks);
 			sockdata[i].sockpoolsocks = 0;
 		}
 	}
+	std::sort(sockets.begin(), sockets.end());
+	sockets.erase(std::unique(sockets.begin(), sockets.end()), sockets.end());
+	for (SOCKET_TYPE s : sockets)
+		host_closesocketquick(s);
 
 	host_sbreset ();
 	write_log (_T("BSDSOCK: cleanup finished\n"));

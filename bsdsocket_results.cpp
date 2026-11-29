@@ -129,6 +129,28 @@ bool bsdsock_copy_protoent(TrapContext *ctx, struct socketbase *sb,
 	return true;
 }
 
+bool bsdsock_copy_netent(TrapContext *ctx, struct socketbase *sb,
+	const char *name, const char *const *aliases, int address_type,
+	uae_u32 network)
+{
+	int count;
+	uae_u64 size = 20 + string_size(name) + alias_size(aliases, &count);
+	if (!result_buffer(ctx, sb, &sb->netent, &sb->netentsize, size)) {
+		bsdsocklib_setherrno(ctx, sb, 3);
+		return false;
+	}
+	uaecptr base = sb->netent;
+	uaecptr cursor = base + 20 + count * 4;
+	trap_put_long(ctx, base + 4, base + 16);
+	trap_put_long(ctx, base + 8, address_type);
+	trap_put_long(ctx, base + 12, network);
+	put_aliases(ctx, base + 16, &cursor, aliases, count);
+	trap_put_long(ctx, base, put_string(ctx, &cursor, name));
+	bsdsocklib_seterrno(ctx, sb, 0);
+	bsdsocklib_setherrno(ctx, sb, 0);
+	return true;
+}
+
 bool bsdsock_copy_servent(TrapContext *ctx, struct socketbase *sb,
 	const char *name, const char *const *aliases, int port, const char *protocol)
 {

@@ -11,6 +11,9 @@ bool bsdsock_copy_hostent(TrapContext *ctx, struct socketbase *sb,
 	int address_length, const char *const *addresses);
 bool bsdsock_copy_protoent(TrapContext *ctx, struct socketbase *sb,
 	const char *name, const char *const *aliases, int protocol);
+bool bsdsock_copy_netent(TrapContext *ctx, struct socketbase *sb,
+	const char *name, const char *const *aliases, int address_type,
+	uae_u32 network);
 /* port is in host byte order; address bytes above are in network order. */
 bool bsdsock_copy_servent(TrapContext *ctx, struct socketbase *sb,
 	const char *name, const char *const *aliases, int port, const char *protocol);

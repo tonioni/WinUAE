@@ -66,6 +66,8 @@ struct socketbase {
     uae_u32 protoentsize;
     uae_u32 servent;		/* pointer to the current servent structure (Amiga mem) */
     uae_u32 serventsize;
+    uae_u32 netent;
+    uae_u32 netentsize;
     uae_u32 sigstosend;
     uae_u32 eventsigs;		/* EVENT sigmask */
     uae_u32 eintrsigs;		/* EINTR sigmask */
@@ -78,33 +80,8 @@ struct socketbase {
 	uaecptr fdcallback;
     uae_u64 bytestransmitted, bytesreceived;
 
-    unsigned int *mtable;	/* window messages allocated for asynchronous event notification */
-    /* host-specific fields below */
-#ifdef _WIN32
-    SOCKET_TYPE sockAbort;	/* for aborting WinSock2 select() (damn Microsoft) */
-    SOCKET_TYPE sockAsync;	/* for aborting WSBAsyncSelect() in window message handler */
-    int needAbort;		/* abort flag */
-    void *hAsyncTask;		/* async task handle */
-    void *hEvent;		/* thread event handle */
-#else
-    uae_sem_t sem;		/* semaphore to notify the socket thread of work */
-    uae_thread_id thread;	/* socket thread */
-    int  sockabort[2];		/* pipe used to tell the thread to abort a select */
-    int action;
-    int s;			/* for accept */
-    uae_u32 name;		/* For gethostbyname */
-    uae_u32 a_addr;		/* gethostbyaddr, accept */
-    uae_u32 a_addrlen;		/* for gethostbyaddr, accept */
-    uae_u32 flags;
-    void *buf;
-    uae_u32 len;
-    uae_u32 to, tolen, from, fromlen;
-    int nfds;
-    uae_u32 sets [3];
-    uae_u32 timeout;
-    uae_u32 sigmp;
-    TrapContext *context;
-#endif
+    struct bsdsock_host_data *host;
+
 };
 
 #define LIBRARY_SIZEOF 36
@@ -156,6 +133,7 @@ extern void bsdsocklib_setherrno(TrapContext*, SB, int);
 extern void sockabort (SB);
 
 extern void addtosigqueue (SB, int);
+extern void bsdsock_post_event(SB, int sd, int events);
 extern void removefromsigqueue (SB);
 extern void sigsockettasks (void);
 extern void locksigqueue (void);
@@ -172,23 +150,23 @@ extern void cancelsig (TrapContext *context, SB);
 
 extern int host_sbinit (TrapContext*, SB);
 extern void host_sbcleanup (SB);
+extern bool host_sbresize(SB, int size);
 extern void host_sbreset (void);
 extern void host_closesocketquick (SOCKET_TYPE);
 
-extern int host_dup2socket (TrapContext *, SB, int, int);
 extern int host_socket (TrapContext *, SB, int, int, int);
 extern uae_u32 host_bind (TrapContext *, SB, uae_u32, uae_u32, uae_u32);
 extern uae_u32 host_listen (TrapContext *, SB, uae_u32, uae_u32);
 extern void host_accept (TrapContext *, SB, uae_u32, uae_u32, uae_u32);
 extern void host_sendto (TrapContext *, SB, uae_u32, uae_u32, uae_u8*, uae_u32, uae_u32, uae_u32, uae_u32);
 extern void host_recvfrom (TrapContext *, SB, uae_u32, uae_u32, uae_u8*, uae_u32, uae_u32, uae_u32, uae_u32);
-extern uae_u32 host_shutdown (SB, uae_u32, uae_u32);
-extern void host_setsockopt (SB, uae_u32, uae_u32, uae_u32, uae_u32, uae_u32);
+extern uae_u32 host_shutdown (TrapContext *, SB, uae_u32, uae_u32);
+extern void host_setsockopt (TrapContext *, SB, uae_u32, uae_u32, uae_u32, uae_u32, uae_u32);
 extern uae_u32 host_getsockopt (TrapContext *, SB, uae_u32, uae_u32, uae_u32, uae_u32, uae_u32);
 extern uae_u32 host_getsockname (TrapContext *, SB, uae_u32, uae_u32, uae_u32);
 extern uae_u32 host_getpeername (TrapContext *, SB, uae_u32, uae_u32, uae_u32);
 extern uae_u32 host_IoctlSocket (TrapContext *, SB, uae_u32, uae_u32, uae_u32);
-extern uae_u32 host_shutdown (SB, uae_u32, uae_u32);
+extern uae_u32 host_shutdown (TrapContext *, SB, uae_u32, uae_u32);
 extern int host_CloseSocket (TrapContext *, SB, int);
 extern void host_connect (TrapContext *, SB, uae_u32, uae_u32, uae_u32);
 extern void host_WaitSelect (TrapContext *, SB, uae_u32, uae_u32, uae_u32, uae_u32, uae_u32, uae_u32);
@@ -203,8 +181,6 @@ extern uae_u32 host_Inet_NetOf (void);
 extern uae_u32 host_Inet_MakeAddr (void);
 extern uae_u32 host_inet_network (void);
 extern void host_gethostbynameaddr (TrapContext *, SB, uae_u32, uae_u32, long);
-extern uae_u32 host_getnetbyname (void);
-extern uae_u32 host_getnetbyaddr (void);
 extern void host_getservbynameport (TrapContext *, SB, uae_u32, uae_u32, uae_u32);
 extern void host_getprotobyname (TrapContext *, SB, uae_u32);
 extern void host_getprotobynumber (TrapContext *, SB, uae_u32);

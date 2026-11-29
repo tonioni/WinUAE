@@ -2,6 +2,7 @@
 #include "sysdeps.h"
 #include "bsdsocket.h"
 #include "bsdsocket_results.h"
+#include "bsdsocket_netdb.h"
 #include "options.h"
 #include "memory.h"
 #include "autoconf.h"
@@ -15,6 +16,8 @@ static uae_u8 guest[65536];
 static std::map<uaecptr, uae_u32> allocations;
 static uaecptr next_address = 128;
 static bool fail_allocation;
+
+FILE *host_networks_file() { return NULL; }
 
 static void check(bool ok)
 {
@@ -89,6 +92,31 @@ static bool string_at(uaecptr address, const char *value)
 
 int main(void)
 {
+	FILE *networks = tmpfile();
+	check(networks != NULL);
+	fputs("# networks\ninvalid 999\nnegative -1\ntrailing 127.\n"
+		"overflow 1.2.3.4.5\nbadhex 0x100\n"
+		"loopback 127 loopback-net local # comment\n"
+		"private 172.16 private-net\nhex 0x0a.010 octal\n"
+		"all 255.255.255.255\nlast 192.0.2 test-net", networks);
+	bsdsock_netent entry;
+	rewind(networks);
+	check(bsdsock_find_network(networks, "local", 0, &entry));
+	check(entry.name == "loopback" && entry.network == 127 && entry.aliases.size() == 2);
+	rewind(networks);
+	check(bsdsock_find_network(networks, NULL, 0xac10, &entry));
+	check(entry.name == "private" && entry.aliases[0] == "private-net");
+	rewind(networks);
+	check(bsdsock_find_network(networks, "octal", 0, &entry) && entry.network == 0xa08);
+	rewind(networks);
+	check(bsdsock_find_network(networks, NULL, 0xffffffff, &entry) && entry.name == "all");
+	rewind(networks);
+	check(bsdsock_find_network(networks, "test-net", 0, &entry) && entry.network == 0xc00002);
+	for (const char *name : { "invalid", "negative", "trailing", "overflow", "badhex", "absent" }) {
+		rewind(networks);
+		check(!bsdsock_find_network(networks, name, 0, &entry));
+	}
+	fclose(networks);
 	socketbase sb = {};
 	const char *aliases[] = { "alias", "second", NULL };
 	const char address1[] = { 127, 0, 0, 1 }, address2[] = { 10, 1, 2, 3 };
@@ -117,6 +145,17 @@ int main(void)
 	check(string_at(read_long(sb.servent + 12), "tcp"));
 	check(bsdsock_copy_servent(NULL, &sb, NULL, NULL, 0, NULL));
 	check(!read_long(sb.servent) && !read_long(sb.servent + 12));
+	check(bsdsock_copy_netent(NULL, &sb, "private", aliases, 2, 0xc00002));
+	check(string_at(read_long(sb.netent), "private"));
+	check(read_long(sb.netent + 8) == 2 && read_long(sb.netent + 12) == 0xc00002);
+	table = read_long(sb.netent + 4);
+	check(string_at(read_long(table), "alias"));
+	check(string_at(read_long(table + 4), "second") && !read_long(table + 8));
+	old = sb.netent;
+	check(bsdsock_copy_netent(NULL, &sb, "x", NULL, 2, 127));
+	check(sb.netent == old && !read_long(read_long(sb.netent + 4)));
+	check(bsdsock_copy_netent(NULL, &sb, large.c_str(), aliases, 2, 127));
+	check(sb.netentsize > 4096 && !allocations.count(old));
 	check(!bsdsock_copy_hostent(NULL, &sb, "x", NULL, 2, -1, addresses));
 	check(sb.sb_errno == 22 && sb.sb_herrno != 0);
 	/* An oversized result must not read addresses or perform a guest write. */
@@ -129,7 +168,9 @@ int main(void)
 	check(!bsdsock_copy_protoent(NULL, &sb, large.c_str(), aliases, 6));
 	check(!sb.protoent && !sb.protoentsize);
 	check(!bsdsock_copy_servent(NULL, &sb, large.c_str(), aliases, 80, "tcp"));
-	check(!sb.servent && !sb.serventsize && allocations.empty());
+	check(!sb.servent && !sb.serventsize);
+	check(!bsdsock_copy_netent(NULL, &sb, large.c_str(), aliases, 2, 127));
+	check(!sb.netent && !sb.netentsize && sb.sb_herrno == 3 && allocations.empty());
 	fail_allocation = false;
 	check(bsdsock_copy_hostent(NULL, &sb, NULL, NULL, 2, 4, NULL));
 	check(!read_long(sb.hostent) && !sb.sb_errno && !sb.sb_herrno);
