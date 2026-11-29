@@ -22,6 +22,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
+#ifdef __APPLE__
+#define _DARWIN_UNLIMITED_SELECT
+#endif
 #include "sysconfig.h"
 #include "sysdeps.h"
 
@@ -36,11 +39,14 @@
 #include "native2amiga.h"
 #include "bsdsocket.h"
 #include "bsdsocket_results.h"
+#include "bsdsocket_host.h"
+#include "bsdsocket_wait.h"
 #include "uae.h"
 
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/select.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #ifdef HAVE_SYS_FILIO_H
 # include <sys/filio.h>
@@ -84,24 +90,66 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <set>
+struct bsdsock_host_data {
+    uae_sem_t completion;
+    uae_sem_t sem;		/* semaphore to notify the socket thread of work */
+    uae_thread_id thread;	/* socket thread */
+    int  sockabort[2];		/* pipe used to tell the thread to abort a select */
+    int action;
+    int s;			/* for accept */
+    uae_u32 name;		/* For gethostbyname */
+    uae_u32 a_addr;		/* gethostbyaddr, accept */
+    uae_u32 a_addrlen;		/* for gethostbyaddr, accept */
+    uae_u32 flags;
+    void *buf;
+    uae_u32 len;
+    uae_u32 to, tolen, from, fromlen;
+    TrapContext *context;
+};
+
+struct bsdsock_wait {
+	int reader, writer;
+};
+
 static std::mutex bsdsock_mutex;
+static std::mutex listener_mutex;
+static std::set<SOCKET_TYPE> listening_sockets;
+
+static void set_listener(SOCKET_TYPE socket, bool listening)
+{
+	std::lock_guard<std::mutex> guard(listener_mutex);
+	if (listening) listening_sockets.insert(socket);
+	else listening_sockets.erase(socket);
+}
+
+static bool is_listener(SOCKET_TYPE socket)
+{
+	std::lock_guard<std::mutex> guard(listener_mutex);
+	return listening_sockets.count(socket) != 0;
+}
 
 #define close_socket close
 #define close_pipe(fd) close(fd)
 #define write_pipe(fd, buf, len) write(fd, buf, len)
 #define read_pipe(fd, buf, len) read(fd, buf, len)
 
-#define WAITSIGNAL  waitsig (ctx, sb)
+static void unix_wait_signal(TrapContext *ctx, SB)
+{
+	waitsig(ctx, sb);
+	/* A guest signal may arrive before the worker has finished writing its
+	 * result. Do not let the guest reuse its buffers until completion. */
+	uae_sem_wait(&sb->host->completion);
+	cancelsig(ctx, sb);
+	if (sb->eintr) {
+		sb->resultval = -1;
+		bsdsocklib_seterrno(ctx, sb, 4);
+	}
+}
 
-/* Sigqueue is unsafe on SMP machines.
- * Temporary work-around.
- */
-#define SETSIGNAL \
-	do { \
-	uae_Signal (sb->ownertask, sb->sigstosend | ((uae_u32) 1) << sb->signal); \
-	sb->dosignal = 1; \
-	} while (0)
+#define WAITSIGNAL unix_wait_signal(ctx, sb)
 
+#define SETSIGNAL addtosigqueue(sb, 0)
 
 #define SETERRNO    bsdsocklib_seterrno (ctx, sb,mapErrno (errno))
 #define SETHERRNO   bsdsocklib_setherrno (ctx, sb, h_errno)
@@ -121,11 +169,9 @@ uae_u32 bsdthr_blockingstuff (uae_u32 (*tryfunc)(SB), SB);
 uae_u32 bsdthr_SendRecvAcceptConnect (uae_u32 (*tryfunc)(SB), SB);
 uae_u32 bsdthr_Send_2 (SB);
 uae_u32 bsdthr_Connect_2 (SB);
-uae_u32 bsdthr_WaitSelect (SB);
 uae_u32 bsdthr_Wait (SB);
 void clearsockabort (SB);
 
-static uae_sem_t sem_queue;
 
 /**
  ** Socket Event Monitoring System
@@ -138,6 +184,7 @@ struct socket_event_entry {
 	int sd;                    // Amiga socket descriptor (0-based)
 	SOCKET_TYPE s;             // Host socket
 	int eventmask;             // REP_* flags to monitor
+	bool datagram, listening;
 	bool connecting;           // True if connect() is in progress
 	bool connected;            // True if socket is connected (or connectionless/listener)
 	int fired_mask;            // Events that have fired and need re-enabling
@@ -351,232 +398,6 @@ static int mapsockoptname (int level, int optname)
 	}
 }
 
-/*
- * IPv4 multicast options don't take a 32-bit integer: struct in_addr and
- * struct ip_mreq hold addresses in network byte order, and the TTL and loop
- * flags are a u_char (an int is accepted too). Returns the argument size, or
- * 0 for any other option.
- */
-static int ip_multicast_option_size(int level, int optname)
-{
-	if (level != IPPROTO_IP)
-		return 0;
-	switch (optname) {
-	case IP_MULTICAST_TTL:
-	case IP_MULTICAST_LOOP:
-		return 1;
-	case IP_MULTICAST_IF:
-		return 4;
-	case IP_ADD_MEMBERSHIP:
-	case IP_DROP_MEMBERSHIP:
-		return 8;
-	default:
-		return 0;
-	}
-}
-
-/*
- * Map amiga (s|g)etsockopt return value into the correct form
- */
-static void mapsockoptreturn(int level, int optname, uae_u32 optval, void *buf, socklen_t len)
-{
-	switch (level) {
-
-	case SOL_SOCKET:
-		switch (optname) {
-		case SO_DEBUG:
-		case SO_ACCEPTCONN:
-		case SO_REUSEADDR:
-		case SO_KEEPALIVE:
-		case SO_DONTROUTE:
-		case SO_BROADCAST:
-#ifdef SO_USELOOPBACK
-		case SO_USELOOPBACK:
-#endif
-		case SO_LINGER:
-		case SO_OOBINLINE:
-#ifdef SO_REUSEPORT
-		case SO_REUSEPORT:
-#endif
-		case SO_SNDBUF:
-		case SO_RCVBUF:
-		case SO_SNDLOWAT:
-		case SO_RCVLOWAT:
-		case SO_SNDTIMEO:
-		case SO_RCVTIMEO:
-		case SO_TYPE:
-			put_long (optval, *(int *)buf);
-			break;
-
-		case SO_ERROR:
-			write_log("New errno is %d\n", mapErrno(*(int *)buf));
-			put_long (optval, mapErrno(*(int *)buf));
-			break;
-		default:
-			break;
-		}
-		break;
-
-	case IPPROTO_IP:
-		switch (optname) {
-		case IP_OPTIONS:
-		case IP_HDRINCL:
-		case IP_TOS:
-		case IP_TTL:
-		case IP_RECVOPTS:
-		//case IP_RECVRETOPTS:
-		//case IP_RETOPTS:
-			put_long (optval, *(int *)buf);
-			break;
-
-		case IP_MULTICAST_IF:
-			// struct in_addr, already in network byte order
-			for (socklen_t i = 0; i < 4 && i < len; i++)
-				put_byte (optval + i, ((uae_u8 *)buf)[i]);
-			break;
-
-		case IP_MULTICAST_TTL:
-		case IP_MULTICAST_LOOP:
-			// the host returns a u_char or an int, matching the length asked for
-			if (len < sizeof(int))
-				put_byte (optval, *(uae_u8 *)buf);
-			else
-				put_long (optval, *(int *)buf);
-			break;
-
-		default:
-			break;
-		}
-		break;
-
-	case IPPROTO_TCP:
-		switch (optname) {
-		case TCP_NODELAY:
-		case TCP_MAXSEG:
-			put_long (optval,*(int *)buf);
-			break;
-
-		default:
-			break;
-		}
-		break;
-
-	default:
-		break;
-	}
-}
-
-/*
- * Map amiga (s|g)etsockopt value from amiga to the appropriate value
- */
-static void mapsockoptvalue(int level, int optname, uae_u32 optval, void *buf, uae_u32 len)
-{
-	switch (level) {
-
-	case SOL_SOCKET:
-		switch (optname) {
-		case SO_DEBUG:
-		case SO_ACCEPTCONN:
-		case SO_REUSEADDR:
-		case SO_KEEPALIVE:
-		case SO_DONTROUTE:
-		case SO_BROADCAST:
-#ifdef SO_USELOOPBACK
-		case SO_USELOOPBACK:
-#endif
-		case SO_LINGER:
-		case SO_OOBINLINE:
-#ifdef SO_REUSEPORT
-		case SO_REUSEPORT:
-#endif
-		case SO_SNDBUF:
-		case SO_RCVBUF:
-		case SO_SNDLOWAT:
-		case SO_RCVLOWAT:
-		case SO_SNDTIMEO:
-		case SO_RCVTIMEO:
-		case SO_TYPE:
-		case SO_ERROR:
-			*((int *)buf) = get_long (optval);
-			break;
-		default:
-			break;
-		}
-		break;
-
-	case IPPROTO_IP:
-		switch (optname) {
-		case IP_OPTIONS:
-		case IP_HDRINCL:
-		case IP_TOS:
-		case IP_TTL:
-		case IP_RECVOPTS:
-		//case IP_RECVRETOPTS:
-		//case IP_RETOPTS:
-			*((int *)buf) = get_long (optval);
-			break;
-
-		case IP_MULTICAST_IF:
-		case IP_ADD_MEMBERSHIP:
-		case IP_DROP_MEMBERSHIP:
-			// struct in_addr / struct ip_mreq, already in network byte order;
-			// buf holds len bytes, a short one is left for the host to reject
-			for (uae_u32 i = 0; i < (uae_u32)ip_multicast_option_size(level, optname) && i < len; i++)
-				((uae_u8 *)buf)[i] = get_byte (optval + i);
-			break;
-
-		case IP_MULTICAST_TTL:
-		case IP_MULTICAST_LOOP:
-			// a u_char, or an int
-			if (len < sizeof(uae_u32))
-				*(uae_u8 *)buf = get_byte (optval);
-			else
-				*((int *)buf) = get_long (optval);
-			break;
-
-		default:
-			break;
-		}
-		break;
-
-	case IPPROTO_TCP:
-		switch (optname) {
-		case TCP_NODELAY:
-		case TCP_MAXSEG:
-			*((int *)buf) = get_long (optval);
-			break;
-
-		default:
-			break;
-		}
-		break;
-
-	default:
-		break;
-	}
-}
-
-STATIC_INLINE int bsd_amigaside_FD_ISSET (int n, uae_u32 set)
-{
-	uae_u32 foo = get_long (set + (n / 32));
-	if (foo & (1 << (n % 32)))
-		return 1;
-	return 0;
-}
-
-STATIC_INLINE void bsd_amigaside_FD_ZERO (uae_u32 set, int nfds)
-{
-	unsigned int i;
-	for (i = 0; i < (unsigned int)nfds; i += 32, set += 4)
-		put_long (set, 0);
-}
-
-STATIC_INLINE void bsd_amigaside_FD_SET (int n, uae_u32 set)
-{
-	set = set + (n / 32);
-	put_long (set, get_long (set) | (1 << (n % 32)));
-}
-
 static void printSockAddr(struct sockaddr_in* in)
 {
 	write_log("Family %d, ", in->sin_family);
@@ -588,253 +409,98 @@ static void printSockAddr(struct sockaddr_in* in)
  ** Socket Event Monitoring Functions
  **/
 
-// Post an Amiga signal when a socket event occurs
-static void post_socket_event(struct socketbase* sb, int sd, int event_type)
+static void refresh_socket_state(socket_event_entry &entry)
 {
-	if (!sb || sd < 0) return;
-
-	// Verify socket still has an active event mask: race with SO_EVENTMASK=0
-	if (!(sb->ftable[sd] & REP_ALL)) return;
-
-	// Set the appropriate SET_* flag in ftable
-	sb->ftable[sd] |= (event_type << 8);
-
-	// Signal the Amiga task
-	addtosigqueue(sb, 1);
+	int type = 0;
+	socklen_t size = sizeof(type);
+	getsockopt(entry.s, SOL_SOCKET, SO_TYPE, &type, &size);
+	entry.datagram = type == SOCK_DGRAM;
+	/* Darwin does not implement SO_ACCEPTCONN. Track successful listen calls. */
+	entry.listening = is_listener(entry.s);
+	sockaddr_in peer = {};
+	size = sizeof(peer);
+	entry.connected = getpeername(entry.s, (sockaddr*)&peer, &size) == 0;
 }
 
-static int peek_socket(int s)
+static void event_monitor_thread(void *data)
 {
-	char buf[1];
-	int res;
-	// Peek 1 byte without waiting
-	res = recv(s, buf, 1, MSG_PEEK | MSG_DONTWAIT);
-	if (res > 0) return 2; // Data available
-	if (res == 0) return 1; // EOF (Ready to read 0 bytes)
-	return 0; // Error/Spurious/WouldBlock
-}
-
-// Event monitor thread - monitors sockets and posts signals
-static void event_monitor_thread(void* data)
-{
-	struct event_monitor* monitor = (struct event_monitor*)data;
-
-	write_log("BSDSOCK: Event monitor thread started\n");
-
+	event_monitor *monitor = (event_monitor*)data;
+	bsdsock_wait wait = { monitor->wake_pipe[0], monitor->wake_pipe[1] };
 	while (monitor->running) {
-		fd_set readfds, writefds, exceptfds;
-		int maxfd = monitor->wake_pipe[0];
-		struct timeval timeout;
-
-		FD_ZERO(&readfds);
-		FD_ZERO(&writefds);
-		FD_ZERO(&exceptfds);
-
-		// Always monitor wake pipe
-		FD_SET(monitor->wake_pipe[0], &readfds);
-
-		// Lock mutex to build fd_sets from socket list
-		monitor->mutex.lock();
-
-		if (!monitor->socket_list.empty()) {
-			BSDTRACE((_T("BSDSOCK: Event monitor checking %d sockets\n"), (int)monitor->socket_list.size()));
-		}
-
-		for (const auto& entry : monitor->socket_list) {
-			if (entry.s == INVALID_SOCKET) continue;
-
-			// Skip sockets with no events to monitor
-			if (entry.eventmask == 0) continue;
-
-			if (entry.s > maxfd) {
-				maxfd = entry.s;
-			}
-
-			// Add socket to appropriate fd_sets based on event mask
-			// Filter out events that have already fired (one-shot) for default handling
-			int active_mask = entry.eventmask & ~entry.fired_mask;
-
-			// Use active_mask to respect One-Shot behavior (Wait for re-enablement via recv/accept)
-			if (active_mask & (REP_READ | REP_ACCEPT)) {
-				if (active_mask & REP_READ) {
-					// Prevent premature monitoring of READ on connecting/disconnected sockets
-					if (!entry.connecting && entry.connected) {
-						FD_SET(entry.s, &readfds);
-					}
-				} else {
-					// REP_ACCEPT always monitored (if in active_mask)
-					FD_SET(entry.s, &readfds);
-					BSDTRACE((_T("BSDSOCK: Adding socket %d to readfds (mask has REP_ACCEPT)\n"), entry.sd));
+		std::vector<bsdsock_pollfd> fds;
+		std::vector<socket_event_entry> watched;
+		{
+			std::lock_guard<std::mutex> guard(monitor->mutex);
+			for (const socket_event_entry &entry : monitor->socket_list) {
+				int active = entry.eventmask & ~entry.fired_mask;
+				unsigned int events = 0;
+				if (entry.listening) {
+					if (active & REP_ACCEPT) events |= BSDPOLL_READ;
+				} else if (!entry.connecting && (entry.connected || entry.datagram)) {
+					if ((active & REP_READ) || (!entry.datagram && (active & REP_CLOSE)))
+						events |= BSDPOLL_READ;
+					if (active & REP_WRITE) events |= BSDPOLL_WRITE;
+				}
+				if (entry.connecting && (active & (REP_CONNECT | REP_ERROR | REP_WRITE)))
+					events |= BSDPOLL_WRITE;
+				if (active & REP_OOB) events |= BSDPOLL_EXCEPT;
+				if (events) {
+					fds.push_back({ entry.s, events, 0, entry.sd });
+					watched.push_back(entry);
 				}
 			}
-
-			// REP_CLOSE requires readfds to detect EOF via peek_socket
-			if ((active_mask & REP_CLOSE) && entry.connected && !entry.connecting) {
-				FD_SET(entry.s, &readfds);
-			}
-
-			// REP_WRITE is treated as Level Triggered in select() but Edge Triggered/One-Shot for Amiga signals.
-			// If connected and not connecting, we monitor for write if the event is active (not fired).
-			if ((active_mask & (REP_WRITE | REP_CONNECT)) && entry.connected && !entry.connecting) {
-				FD_SET(entry.s, &writefds);
-			}
-
-			// REP_CONNECT is One-Shot (handled via active_mask).
-			// Only monitor if explicitly connecting.
-			if ((active_mask & REP_CONNECT) && entry.connecting) {
-				FD_SET(entry.s, &writefds);
-				BSDTRACE((_T("BSDSOCK: Monitoring socket %d for connect completion (connecting=true)\n"), entry.sd));
-			}
-
-			if (active_mask & REP_OOB) {
-				FD_SET(entry.s, &exceptfds);
-			}
 		}
-
-		monitor->mutex.unlock();
-
-		// Wait for events with 1 second timeout
-		timeout.tv_sec = 1;
-		timeout.tv_usec = 0;
-
-		int result = select(maxfd + 1, &readfds, &writefds, &exceptfds, &timeout);
-
-		BSDTRACE((_T("BSDSOCK: select() returned %d\n"), result));
-
-		if (result < 0) {
-			if (errno == EINTR) continue;
-			if (errno == EBADF) {
-				BSDTRACE((_T("BSDSOCK: Event monitor select() got EBADF, rebuilding\n")));
-				continue;
-			}
-			write_log("BSDSOCK: Event monitor select() error: %d\n", errno);
-			Sleep(100);
+		int error = 0;
+		int result = host_wait_poll(&wait, fds.data(), (unsigned int)fds.size(), 1000, &error);
+		if (result == -2) {
+			char bytes[256];
+			while (read(monitor->wake_pipe[0], bytes, sizeof(bytes)) > 0) {}
 			continue;
 		}
-
-		if (result == 0) {
-			// Timeout, just loop again
+		if (result <= 0)
 			continue;
-		}
-
-		// Check wake pipe
-		if (FD_ISSET(monitor->wake_pipe[0], &readfds)) {
-			char buf[256];
-			read_pipe(monitor->wake_pipe[0], buf, sizeof(buf));
-			// Socket list changed, loop again to rebuild fd_sets
-			continue;
-		}
-
-		// Check sockets for events
-		monitor->mutex.lock();
-
-		for (auto& entry : monitor->socket_list) {
-			if (entry.s == INVALID_SOCKET) continue;
-
-			int events = 0;
-            // Add slight delay if we are spinning on Level Triggered events to prevent CPU hog
-            // Only if we found something? No, loop level.
-            // We rely on select() usage. If select returns immediately, we spin.
-            // We cannot easily throttle here without affecting response time.
-            // Hoping App clears the signal buffers or handles it.
-
-			if (FD_ISSET(entry.s, &readfds)) {
-				// Filter "phantom" read events (where select says ready but peek returns error/block)
-				if ((entry.eventmask & REP_READ) || (entry.eventmask & REP_CLOSE)) {
-					int peek = peek_socket(entry.s);
-					if (peek == 2) { // Data
-						if ((entry.eventmask & REP_READ) && !(entry.fired_mask & REP_READ)) {
-							events |= REP_READ;
-						}
-					} else if (peek == 1) { // EOF
-						if ((entry.eventmask & REP_CLOSE) && !(entry.fired_mask & REP_CLOSE)) {
-							events |= REP_CLOSE;
-						}
-						// EOF is also readable (read returns 0)
-						if ((entry.eventmask & REP_READ) && !(entry.fired_mask & REP_READ)) {
-							events |= REP_READ;
-						}
-					}
-				}
-				if ((entry.eventmask & REP_ACCEPT) && !(entry.fired_mask & REP_ACCEPT)) {
-					events |= REP_ACCEPT;
-				}
-			}
-
-			if (FD_ISSET(entry.s, &writefds)) {
-				bool wrote = false;
-
-				if (entry.connecting) {
-					int error = 0;
-					socklen_t len = sizeof(error);
-					if (getsockopt(entry.s, SOL_SOCKET, SO_ERROR, (char*)&error, &len) < 0 || error != 0) {
-						// Connection failed
-						write_log("BSDSOCK: Socket %d connect check failed (errno=%d), checking SO_ERROR\n", entry.sd, errno);
-						// We don't set REP_ERROR here, maybe we should? But WinUAE usually handles it via generic error?
-						// Actually, we should probably set REP_ERROR if the app asked for it.
-						if (entry.eventmask & REP_ERROR) events |= REP_ERROR;
-						entry.connecting = false;
+		std::unique_lock<std::mutex> guard(monitor->mutex);
+		for (unsigned int i = 0; i < watched.size(); i++) {
+			for (socket_event_entry &entry : monitor->socket_list) {
+				if (entry.sb != watched[i].sb || entry.sd != watched[i].sd || entry.s != watched[i].s)
+					continue;
+				int active = entry.eventmask & ~entry.fired_mask;
+				int events = 0;
+				if (fds[i].ready & BSDPOLL_READ) {
+					if (entry.listening) {
+						events |= REP_ACCEPT;
+					} else if (entry.datagram) {
+						/* An empty datagram is readable, not a stream EOF. */
+						events |= REP_READ;
 					} else {
-						entry.connecting = false;
-						entry.connected = true;
-
-						if ((entry.eventmask & REP_CONNECT) && !(entry.fired_mask & REP_CONNECT)) {
-							events |= REP_CONNECT;
-						}
-						// Writable now
-						if ((entry.eventmask & REP_WRITE) && !(entry.fired_mask & REP_WRITE)) {
-							events |= REP_WRITE;
-						}
-                        // Do NOT set REP_READ here blindly. Let readfds handle it.
-						BSDTRACE((_T("BSDSOCK: Socket %d CONNECT completed successfully\n"), entry.sd));
+						char byte;
+						int peek = recv(entry.s, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+						if (peek >= 0) events |= REP_READ;
+						if (peek == 0) events |= REP_CLOSE;
 					}
-					wrote = true;
 				}
-
-				// Standard Write Signaling
-				if ((entry.eventmask & REP_WRITE) && !(entry.fired_mask & REP_WRITE)) {
-					events |= REP_WRITE;
-					wrote = true;
+				if (fds[i].ready & BSDPOLL_WRITE) {
+					if (entry.connecting) {
+						int error = bsdsock_poll_socket_error(entry.s);
+						entry.connecting = false;
+						entry.connected = !error;
+						events |= REP_CONNECT;
+						if (error) events |= REP_ERROR;
+					}
+					if (entry.connected || entry.datagram) events |= REP_WRITE;
 				}
-
-				// Fallback: If App asked for REP_CONNECT but NOT REP_WRITE, and we are connected (writable).
-				// We must signal REP_CONNECT (or WRITE) to wake it up.
-				if (!wrote && (entry.eventmask & REP_CONNECT) && entry.connected) {
-					events |= REP_WRITE | REP_CONNECT;
+				if (fds[i].ready & BSDPOLL_EXCEPT) events |= REP_OOB;
+				events &= active;
+				if (events) {
+					bsdsock_post_event(entry.sb, entry.sd, events);
+					entry.fired_mask |= events;
 				}
-			}
-
-			if (FD_ISSET(entry.s, &exceptfds)) {
-				if (entry.eventmask & REP_OOB) {
-					events |= REP_OOB;
-				}
-			}
-
-			// Post events to Amiga and clear them from the mask (one-shot delivery)
-			if (events) {
-				post_socket_event(entry.sb, entry.sd, events);
-
-				// Mark these events as fired so we don't post them again until re-enabled
-				// This implements the one-shot behavior required by Amiga apps
-				entry.fired_mask |= events;
-
-				// Do NOT clear them from eventmask, as that loses the user's request.
-				// Do NOT update ftable here, post_socket_event handles the SET_ flags.
-
-				BSDTRACE((_T("BSDSOCK: Fired events 0x%x for socket %d, fired_mask now 0x%x\n"),
-				          events, entry.sd, entry.fired_mask));
+				break;
 			}
 		}
-
-		monitor->mutex.unlock();
-
-		// Throttle the loop to prevent lock starvation of the Amiga Task
-		// If we spin freely, addtosigqueue() locks can starve GetSocketEvents().
+		guard.unlock();
 		Sleep(10);
 	}
-
-	write_log("BSDSOCK: Event monitor thread exiting\n");
-	return;
 }
 
 // Start the event monitor thread
@@ -857,6 +523,9 @@ static bool start_event_monitor()
 		g_event_monitor = nullptr;
 		return false;
 	}
+
+	fcntl(g_event_monitor->wake_pipe[0], F_SETFL, O_NONBLOCK);
+	fcntl(g_event_monitor->wake_pipe[1], F_SETFL, O_NONBLOCK);
 
 	// Initialize state
 	g_event_monitor->running = true;
@@ -922,6 +591,8 @@ static void register_socket_events(struct socketbase* sb, int sd, SOCKET_TYPE s,
 		if (entry.sb == sb && entry.sd == sd) {
 			// Update existing entry
 			entry.eventmask = eventmask;
+			entry.fired_mask &= eventmask;
+			refresh_socket_state(entry);
 			found = true;
 			BSDTRACE((_T("BSDSOCK: Updated event mask 0x%x for socket %d\n"), eventmask, sd));
 			break;
@@ -936,10 +607,7 @@ static void register_socket_events(struct socketbase* sb, int sd, SOCKET_TYPE s,
 		entry.s = s;
 		entry.eventmask = eventmask;
 		entry.connecting = false;
-		// Determine actual connection state; bare sockets must not fire REP_WRITE/READ
-		struct sockaddr_in peer;
-		socklen_t plen = sizeof(peer);
-		entry.connected = (getpeername(s, (struct sockaddr*)&peer, &plen) == 0);
+		refresh_socket_state(entry);
 		entry.fired_mask = 0;
 		g_event_monitor->socket_list.push_back(entry);
 
@@ -1052,53 +720,24 @@ static void socket_reenable_events(struct socketbase* sb, int sd, int events)
 	g_event_monitor->mutex.unlock();
 }
 
-static int copysockaddr_a2n(struct sockaddr_in* addr, uae_u32 a_addr, unsigned int len)
+static int copysockaddr_a2n(TrapContext *ctx, SB, struct sockaddr_in *addr,
+	uae_u32 address, unsigned int length)
 {
-	if ((len > sizeof(struct sockaddr_in)) || (len < 8))
+	bsdsock_address value;
+	if (!bsdsock_read_address(ctx, sb, address, length, &value))
 		return 1;
-
-	if (a_addr == 0)
-		return 0;
-
-	addr->sin_family = get_byte(a_addr + 1);
-#if defined(__HAIKU__)
-	if (addr->sin_family == 2) addr->sin_family = AF_INET;
-#endif
-	addr->sin_port = htons(get_word(a_addr + 2));
-	addr->sin_addr.s_addr = htonl(get_long(a_addr + 4));
-
-	if (len > 8)
-		memcpy(&addr->sin_zero, get_real_address(a_addr + 8), static_cast<size_t>(len) - 8);   /* Pointless? */
-
+	addr->sin_family = value.family == 2 ? AF_INET : value.family;
+	addr->sin_port = htons(value.port);
+	addr->sin_addr.s_addr = htonl(value.address);
 	return 0;
 }
 
-/*
- * Copy a sockaddr object from native space to amiga space
- */
-static int copysockaddr_n2a (uae_u32 a_addr, const struct sockaddr_in *addr, unsigned int len)
+static int copysockaddr_n2a(TrapContext *ctx, SB, uae_u32 address,
+	const struct sockaddr_in *addr, unsigned int capacity)
 {
-	if (len < 8)
-		return 1;
-
-	if (a_addr == 0)
-		return 0;
-
-	put_byte (a_addr, 0);                       /* Anyone use this field? */
-#if defined(__HAIKU__)
-	{ int amiga_af = addr->sin_family;
-	  if (amiga_af == AF_INET) amiga_af = 2;
-	  put_byte(a_addr + 1, amiga_af); }
-#else
-	put_byte (a_addr + 1, addr->sin_family);
-#endif
-	put_word (a_addr + 2, ntohs (addr->sin_port));
-	put_long (a_addr + 4, ntohl (addr->sin_addr.s_addr));
-
-	if (len > 8)
-		memset (get_real_address (a_addr + 8), 0, static_cast<size_t>(len) - 8);
-
-	return 0;
+	bsdsock_address value = { ntohl(addr->sin_addr.s_addr), ntohs(addr->sin_port),
+		(uae_u8)(addr->sin_family == AF_INET ? 2 : addr->sin_family) };
+	return bsdsock_write_address(ctx, sb, address, capacity, &value) ? 0 : 1;
 }
 
 /*
@@ -1180,28 +819,30 @@ static void copyProtoent(TrapContext *ctx, SB, const struct protoent *p)
 
 uae_u32 bsdthr_Accept_2 (SB)
 {
+	TrapContext *ctx = sb->host->context;
 	int foo, s, s2;
 	long flags;
 	struct sockaddr_in addr{};
 	socklen_t hlen = sizeof (struct sockaddr_in);
 
-	if ((s = accept (sb->s, (struct sockaddr *)&addr, &hlen)) >= 0) {
+	if ((s = accept (sb->host->s, (struct sockaddr *)&addr, &hlen)) >= 0) {
 		if ((flags = fcntl (s, F_GETFL)) == -1)
 			flags = 0;
 		fcntl (s, F_SETFL, flags & ~O_NONBLOCK); /* @@@ Don't do this if it's supposed to stay nonblocking... */
-		s2 = getsd (sb->context, sb, s);
+		s2 = getsd (sb->host->context, sb, s);
 		if (s2 == -1) {
 			write_log("bsdthr_Accept_2: descriptor table full, closing accepted socket %d\n", s);
 			close(s);
 			return -1;
 		}
-		sb->ftable[s2-1] = sb->ftable[sb->len]; /* new socket inherits the old socket's properties */
-		write_log ("Accept: AmigaSide %d, NativeSide %d, len %d(%d)", sb->resultval, s, hlen, get_long (sb->a_addrlen));
+		sb->ftable[s2-1] = sb->ftable[sb->host->len] & ~(REP_ALL | SET_ALL | SF_BLOCKINGINPROGRESS); /* new socket inherits the old socket's properties */
+		write_log ("Accept: AmigaSide %d, NativeSide %d, len %d(%d)", sb->resultval, s, hlen, (sb->host->a_addrlen ? trap_get_long(ctx, sb->host->a_addrlen) : 0));
 		printSockAddr (&addr);
-		foo = get_long (sb->a_addrlen);
-		if (foo > 16)
-			put_long (sb->a_addrlen, 16);
-		copysockaddr_n2a (sb->a_addr, &addr, foo);
+		foo = (sb->host->a_addrlen ? trap_get_long(ctx, sb->host->a_addrlen) : 0);
+		if (sb->host->a_addr) {
+			trap_put_long(ctx, sb->host->a_addrlen, 16);
+			copysockaddr_n2a(ctx, sb, sb->host->a_addr, &addr, foo);
+		}
 		return s2 - 1;
 	} else {
 		return -1;
@@ -1210,30 +851,31 @@ uae_u32 bsdthr_Accept_2 (SB)
 
 uae_u32 bsdthr_Recv_2 (SB)
 {
+	TrapContext *ctx = sb->host->context;
 	int foo;
 	int socktype = 0;
 	socklen_t optlen = sizeof(socktype);
-	getsockopt(sb->s, SOL_SOCKET, SO_TYPE, (char*)&socktype, &optlen);
+	getsockopt(sb->host->s, SOL_SOCKET, SO_TYPE, (char*)&socktype, &optlen);
 	int retries = (socktype == SOCK_RAW) ? 5 : 1;
-	if (sb->from == 0) {
+	if (sb->host->from == 0) {
 		ssize_t n;
 		do {
-			n = recv(sb->s, (char*)sb->buf, sb->len, sb->flags /*| MSG_NOSIGNAL*/);
+			n = recv(sb->host->s, (char*)sb->host->buf, sb->host->len, sb->host->flags /*| MSG_NOSIGNAL*/);
 			foo = (int)n;
 			if (foo >= 0) break;
 		} while (errno == EINTR && --retries > 0);
 	} else {
 		struct sockaddr_in addr{};
 		socklen_t l = sizeof(struct sockaddr_in);
-		int i = get_long(sb->fromlen);
+		int i = get_long(sb->host->fromlen);
 		ssize_t n;
-		copysockaddr_a2n(&addr, sb->from, i);
+
 		do {
-			n = recvfrom(sb->s, (char*)sb->buf, sb->len, sb->flags | MSG_NOSIGNAL, (struct sockaddr *)&addr, &l);
+			n = recvfrom(sb->host->s, (char*)sb->host->buf, sb->host->len, sb->host->flags | MSG_NOSIGNAL, (struct sockaddr *)&addr, &l);
 			foo = (int)n;
 			if (foo >= 0) {
-				copysockaddr_n2a(sb->from, &addr, l);
-				put_long(sb->fromlen, l);
+				copysockaddr_n2a(ctx, sb, sb->host->from, &addr, i);
+				put_long(sb->host->fromlen, l);
 				break;
 			}
 		} while (errno == EINTR && --retries > 0);
@@ -1243,32 +885,34 @@ uae_u32 bsdthr_Recv_2 (SB)
 
 uae_u32 bsdthr_Send_2 (SB)
 {
-	if (sb->to == 0) {
+	TrapContext *ctx = sb->host->context;
+	if (sb->host->to == 0) {
 		ssize_t n;
-		n = send (sb->s, (const char*)sb->buf, sb->len, sb->flags | MSG_NOSIGNAL);
+		n = send (sb->host->s, (const char*)sb->host->buf, sb->host->len, sb->host->flags | MSG_NOSIGNAL);
 		return (int)n;
 	} else {
 		struct sockaddr_in addr{};
 		int l = sizeof (struct sockaddr_in);
 		ssize_t n;
-		copysockaddr_a2n (&addr, sb->to, sb->tolen);
-		n = sendto (sb->s, (const char*)sb->buf, sb->len, sb->flags | MSG_NOSIGNAL, (struct sockaddr *)&addr, l);
+		copysockaddr_a2n(ctx, sb, &addr, sb->host->to, sb->host->tolen);
+		n = sendto (sb->host->s, (const char*)sb->host->buf, sb->host->len, sb->host->flags | MSG_NOSIGNAL, (struct sockaddr *)&addr, l);
 		return (int)n;
 	}
 }
 
 uae_u32 bsdthr_Connect_2 (SB)
 {
-	if (sb->action == 1) {
+	TrapContext *ctx = sb->host->context;
+	if (sb->host->action == 1) {
 		struct sockaddr_in addr{};
 		int len = sizeof (struct sockaddr_in);
 		int retval;
-		copysockaddr_a2n (&addr, sb->a_addr, sb->a_addrlen);
-		retval = connect (sb->s, (struct sockaddr *)&addr, len);
+		copysockaddr_a2n(ctx, sb, &addr, sb->host->a_addr, sb->host->a_addrlen);
+		retval = connect (sb->host->s, (struct sockaddr *)&addr, len);
 		/* Hack: I need to set the action to something other than
 		 * 1 but I know action == 2 does the correct thing
 		 */
-		sb->action = 2;
+		sb->host->action = 2;
 		if (retval == 0) {
 			 errno = 0;
 		}
@@ -1277,7 +921,7 @@ uae_u32 bsdthr_Connect_2 (SB)
 		int foo;
 		socklen_t bar;
 		bar = sizeof (foo);
-		if (getsockopt (sb->s, SOL_SOCKET, SO_ERROR, (char*)&foo, &bar) == 0) {
+		if (getsockopt (sb->host->s, SOL_SOCKET, SO_ERROR, (char*)&foo, &bar) == 0) {
 			errno = foo;
 			return (foo == 0) ? 0 : -1;
 		}
@@ -1292,94 +936,47 @@ uae_u32 bsdthr_SendRecvAcceptConnect (uae_u32 (*tryfunc)(SB), SB)
 
 uae_u32 bsdthr_blockingstuff(uae_u32(*tryfunc)(SB), SB)
 {
-    int done = 0, foo = 0;
-    long flags;
-    int nonblock;
-    int saved_errno = 0;
-    int socktype = 0;
-    socklen_t optlen = sizeof(socktype);
-    int is_raw = 0;
-    struct timeval orig_timeout = {0}, timeout = {0};
-    socklen_t tvlen = sizeof(orig_timeout);
-    int timeout_set = 0;
-    if ((flags = fcntl(sb->s, F_GETFL)) == -1)
-        flags = 0;
-    // Check if this is a raw socket
-    if (getsockopt(sb->s, SOL_SOCKET, SO_TYPE, (char*)&socktype, &optlen) == 0 && socktype == SOCK_RAW) {
-        is_raw = 1;
-        // Save original timeout
-        if (getsockopt(sb->s, SOL_SOCKET, SO_RCVTIMEO, (char*)&orig_timeout, &tvlen) == 0) {
-            timeout_set = 1;
-        }
-        // Set a 1 second timeout for raw sockets
-        timeout.tv_sec = 1;
-        timeout.tv_usec = 0;
-        setsockopt(sb->s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
-    }
-    nonblock = (flags & O_NONBLOCK);
-    // Only set non-blocking for non-raw sockets
-    if (!is_raw) {
-        fcntl(sb->s, F_SETFL, flags | O_NONBLOCK);
-    }
-    while (!done) {
-        done = 1;
-        do {
-            foo = tryfunc(sb);
-        } while (foo < 0 && errno == EINTR); // retry on EINTR
-        /* Save errno immediately after tryfunc(); any intervening call (write_log,
-         * getsockopt, etc.) can clobber it. Use saved_errno for all checks below,
-         * and restore it so code inside the block that reads errno directly is consistent. */
-        saved_errno = errno;
-        if (foo < 0 && !nonblock) {
-            errno = saved_errno;
-            if ((saved_errno == EAGAIN) || (saved_errno == EWOULDBLOCK) || (saved_errno == EINPROGRESS)) {
-                fd_set readset, writeset, exceptset;
-                int maxfd = (sb->s > sb->sockabort[0]) ? sb->s : sb->sockabort[0];
-                int num;
-
-                FD_ZERO(&readset);
-                FD_ZERO(&writeset);
-                FD_ZERO(&exceptset);
-
-                if (sb->action == 3 || sb->action == 6)
-                    FD_SET(sb->s, &readset);
-                if (sb->action == 2 || sb->action == 1 || sb->action == 4)
-                    FD_SET(sb->s, &writeset);
-                FD_SET(sb->sockabort[0], &readset);
-
-                do {
-                    num = select(maxfd + 1, &readset, &writeset, &exceptset, NULL);
-                } while (num == -1 && errno == EINTR); // retry on EINTR
-                if (num == -1) {
-                    int _select_err = errno; /* save before write_log/fcntl/setsockopt clobber it */
-                    write_log("Blocking select(%d) returns -1,errno is %d\n", sb->sockabort[0], _select_err);
-                    if (!is_raw) fcntl(sb->s, F_SETFL, flags);
-                    if (is_raw && timeout_set) setsockopt(sb->s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&orig_timeout, sizeof(orig_timeout));
-                    errno = _select_err; /* restore after cleanup calls */
-                    return -1;
-                }
-
-                if (FD_ISSET(sb->sockabort[0], &readset) || FD_ISSET(sb->sockabort[0], &writeset)) {
-                    /* reset sock abort pipe */
-                    /* read from the pipe to reset it */
-                    clearsockabort(sb);
-                    errno = EINTR;
-                    done = 1;
-                }
-                else {
-                    done = 0;
-                }
-            }
-            else if (errno == EINTR)
-                done = 1;
-        }
-    }
-    if (!is_raw) fcntl(sb->s, F_SETFL, flags);
-    if (is_raw && timeout_set) setsockopt(sb->s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&orig_timeout, sizeof(orig_timeout));
-    /* Restore errno after fcntl/setsockopt cleanup; caller (bsdlib_threadfunc) reads
-     * errno via SETERRNO immediately after we return. */
-    errno = saved_errno;
-    return foo;
+	long flags = fcntl(sb->host->s, F_GETFL);
+	if (flags < 0)
+		return -1;
+	bool blocking = !(flags & O_NONBLOCK);
+	if (fcntl(sb->host->s, F_SETFL, flags | O_NONBLOCK) < 0)
+		return -1;
+	struct timeval timeout = {};
+	socklen_t length = sizeof(timeout);
+	bool reading = sb->host->action == 3 || sb->host->action == 6;
+	getsockopt(sb->host->s, SOL_SOCKET, reading ? SO_RCVTIMEO : SO_SNDTIMEO,
+		&timeout, &length);
+	uae_s64 duration = (uae_s64)timeout.tv_sec * 1000000 + timeout.tv_usec;
+	bsdsock_deadline deadline(duration ? duration : -1);
+	bsdsock_wait wait = { sb->host->sockabort[0], sb->host->sockabort[1] };
+	bsdsock_pollfd fd = { sb->host->s, reading ? BSDPOLL_READ : BSDPOLL_WRITE, 0, 0 };
+	int result, saved_errno;
+	for (;;) {
+		result = tryfunc(sb);
+		saved_errno = errno;
+		if (result >= 0 || !blocking)
+			break;
+		if (saved_errno == EINTR)
+			continue;
+		if (saved_errno != EAGAIN && saved_errno != EWOULDBLOCK && saved_errno != EINPROGRESS)
+			break;
+		int error = 0;
+		int ready = bsdsock_wait_until(&wait, &fd, 1, deadline, &error);
+		if (ready > 0)
+			continue;
+		result = -1;
+		if (ready == -2) {
+			clearsockabort(sb);
+			saved_errno = EINTR;
+		} else {
+			saved_errno = ready == 0 ? EWOULDBLOCK : errno;
+		}
+		break;
+	}
+	fcntl(sb->host->s, F_SETFL, flags);
+	errno = saved_errno;
+	return result;
 }
 
 static void bsdlib_threadfunc(void* arg)
@@ -1387,14 +984,14 @@ static void bsdlib_threadfunc(void* arg)
 	auto* sb = (struct socketbase*)arg;
 
 	while (1) {
-		uae_sem_wait(&sb->sem);
+		uae_sem_wait(&sb->host->sem);
 
-		TrapContext* ctx = sb->context;
+		TrapContext* ctx = sb->host->context;
 
-		switch (sb->action) {
+		switch (sb->host->action) {
 		case 0:       /* kill thread (CloseLibrary) */
 
-			uae_sem_destroy(&sb->sem);
+			uae_sem_destroy(&sb->host->sem);
 			return;
 
 		case 1:       /* Connect */
@@ -1430,7 +1027,7 @@ static void bsdlib_threadfunc(void* arg)
 			struct hostent hent, *tmphostent = nullptr;
 			char buf[1024];
 			int herr, ret;
-			ret = gethostbyname_r((char*)get_real_address(sb->name), &hent, buf, sizeof(buf), &tmphostent, &herr);
+			ret = gethostbyname_r((char*)get_real_address(sb->host->name), &hent, buf, sizeof(buf), &tmphostent, &herr);
 			if (ret == 0 && tmphostent) {
 				save_hostent(sb, tmphostent);
 				bsdsocklib_setherrno(ctx, sb, 0);
@@ -1440,7 +1037,7 @@ static void bsdlib_threadfunc(void* arg)
 			}
 #else
 			std::lock_guard<std::mutex> lock(bsdsock_mutex);
-			struct hostent* tmphostent = gethostbyname((char*)get_real_address(sb->name));
+			struct hostent* tmphostent = gethostbyname((char*)get_real_address(sb->host->name));
 			if (tmphostent) {
 				save_hostent(sb, tmphostent);
 				bsdsocklib_setherrno(ctx, sb, 0);
@@ -1451,10 +1048,6 @@ static void bsdlib_threadfunc(void* arg)
 #endif
 			break;
 		}
-
-		case 5:       /* WaitSelect */
-			sb->resultval = bsdthr_WaitSelect(sb);
-			break;
 
 		case 6:       /* Accept */
 			sb->resultval = bsdthr_SendRecvAcceptConnect(bsdthr_Accept_2, sb);
@@ -1468,7 +1061,7 @@ static void bsdlib_threadfunc(void* arg)
 			struct hostent hent, *tmphostent = nullptr;
 			char buf[1024];
 			int herr, ret;
-			ret = gethostbyaddr_r((char*)get_real_address(sb->name), sb->a_addrlen, sb->flags, &hent, buf, sizeof(buf), &tmphostent, &herr);
+			ret = gethostbyaddr_r((char*)get_real_address(sb->host->name), sb->host->a_addrlen, sb->host->flags, &hent, buf, sizeof(buf), &tmphostent, &herr);
 			if (ret == 0 && tmphostent) {
 				save_hostent(sb, tmphostent);
 				bsdsocklib_setherrno(ctx, sb, 0);
@@ -1478,7 +1071,7 @@ static void bsdlib_threadfunc(void* arg)
 			}
 #else
 			std::lock_guard<std::mutex> lock(bsdsock_mutex);
-			struct hostent* tmphostent = gethostbyaddr((const char*)get_real_address(sb->name), sb->a_addrlen, sb->flags);
+			struct hostent* tmphostent = gethostbyaddr((const char*)get_real_address(sb->host->name), sb->host->a_addrlen, sb->host->flags);
 			if (tmphostent) {
 				save_hostent(sb, tmphostent);
 				bsdsocklib_setherrno(ctx, sb, 0);
@@ -1491,6 +1084,7 @@ static void bsdlib_threadfunc(void* arg)
 		}
 		}
 		SETSIGNAL;
+		uae_sem_post(&sb->host->completion);
 	}
 	return;
 }
@@ -1499,7 +1093,7 @@ void clearsockabort(SB)
 {
 	int chr;
 
-	while (read_pipe(sb->sockabort[0], &chr, sizeof(chr)) >= 0) {
+	while (read_pipe(sb->host->sockabort[0], &chr, sizeof(chr)) >= 0) {
 	}
 }
 
@@ -1508,7 +1102,6 @@ int init_socket_layer(void)
 	int result = 0;
 
 	if (currprefs.socket_emu) {
-		uae_sem_init(&sem_queue, 0, 1);
 		return 1;
 	}
 
@@ -1518,41 +1111,40 @@ int init_socket_layer(void)
 void deinit_socket_layer(void)
 {
 	stop_event_monitor();
-	uae_sem_destroy(&sem_queue);
 }
 
-void locksigqueue(void)
+bool host_sbresize(SB, int size)
 {
-	uae_sem_wait(&sem_queue);
-}
-
-void unlocksigqueue(void)
-{
-	uae_sem_post(&sem_queue);
+	return true;
 }
 
 int host_sbinit (TrapContext *ctx, SB)
 {
-	if (pipe (sb->sockabort) < 0) {
+	sb->host = xcalloc(bsdsock_host_data, 1);
+	if (!sb->host)
+		return 0;
+	if (pipe (sb->host->sockabort) < 0) {
+		xfree(sb->host);
+		sb->host = NULL;
 		return 0;
 	}
 
-	if (fcntl (sb->sockabort[0], F_SETFL, O_NONBLOCK) < 0) {
+	if (fcntl (sb->host->sockabort[0], F_SETFL, O_NONBLOCK) < 0) {
 		write_log ("Set nonblock failed %d\n", errno);
 	}
 
-	uae_sem_init (&sb->sem, 0, 0);
-
-	/* Alloc hostent buffer */
-	sb->hostent = uae_AllocMem (ctx, 1024, 0, sb->sysbase);
-	sb->hostentsize = 1024;
+	uae_sem_init (&sb->host->sem, 0, 0);
+	uae_sem_init (&sb->host->completion, 0, 0);
 
 	/* @@@ The thread should be PTHREAD_CREATE_DETACHED */
-	if (uae_start_thread ("bsdsocket", bsdlib_threadfunc, (void *)sb, &sb->thread) == BAD_THREAD) {
+	if (uae_start_thread ("bsdsocket", bsdlib_threadfunc, (void *)sb, &sb->host->thread) == BAD_THREAD) {
 		write_log ("BSDSOCK: Failed to create thread.\n");
-		uae_sem_destroy (&sb->sem);
-		close_pipe (sb->sockabort[0]);
-		close_pipe (sb->sockabort[1]);
+		uae_sem_destroy (&sb->host->sem);
+		uae_sem_destroy (&sb->host->completion);
+		close_pipe (sb->host->sockabort[0]);
+		close_pipe (sb->host->sockabort[1]);
+		xfree(sb->host);
+		sb->host = NULL;
 		return 0;
 	}
 	return 1;
@@ -1560,6 +1152,8 @@ int host_sbinit (TrapContext *ctx, SB)
 
 void host_closesocketquick (int s)
 {
+	bsdsock_forget_socket_error(s);
+	set_listener(s, false);
 	struct linger l{};
 	l.l_onoff = 0;
 	l.l_linger = 0;
@@ -1579,29 +1173,21 @@ void host_sbcleanup (SB)
 
 	unregister_all_socket_events(sb);
 
-	uae_thread_id thread = sb->thread;
+	uae_thread_id thread = sb->host->thread;
 	/* Abort any pending blocking operation BEFORE closing the pipe.
 	 * Without this, a connect() blocked in select() inside bsdthr_blockingstuff
 	 * will never see the wakeup and the thread hangs forever. */
-	sb->action = 0;
+	sb->host->action = 0;
 	sockabort(sb);           /* unblocks any select() waiting on sockabort[0] */
-	uae_sem_post(&sb->sem);  /* wakes thread if blocked on semaphore instead */
+	uae_sem_post(&sb->host->sem);  /* wakes thread if blocked on semaphore instead */
 
-	close_pipe (sb->sockabort[0]);
-	close_pipe (sb->sockabort[1]);
-	for (i = 0; i < sb->dtablesize; i++) {
-		if (sb->dtable[i] != -1) {
-			close_socket(sb->dtable[i]);
-		}
-	}
-
-	/* We need to join with the socket thread to allow the thread to die
-	 * and clean up resources when the underlying thread layer is pthreads.
-	 * Ideally, this shouldn't be necessary, but, for example, when SDL uses
-	 * pthreads, it always creates joinable threads - and we can't do anything
-	 * about that. */
-	uae_wait_thread (thread);
+	uae_wait_thread(thread);
+	uae_sem_destroy(&sb->host->completion);
+	close_pipe(sb->host->sockabort[0]);
+	close_pipe(sb->host->sockabort[1]);
 	drop_hostent(sb);
+	xfree(sb->host);
+	sb->host = NULL;
 }
 
 void host_sbreset (void)
@@ -1612,43 +1198,9 @@ void host_sbreset (void)
 void sockabort (SB)
 {
 	int chr = 1;
-	if (write_pipe (sb->sockabort[1], &chr, sizeof (chr)) != sizeof (chr)) {
+	if (write_pipe (sb->host->sockabort[1], &chr, sizeof (chr)) != sizeof (chr)) {
 		write_log("sockabort - did not write %zd bytes\n", sizeof(chr));
 	}
-}
-
-int host_dup2socket(TrapContext *ctx, SB, int fd1, int fd2)
-{
-	int s1, s2;
-
-	fd1++;
-
-	s1 = getsock(ctx, sb, fd1);
-	if (s1 != -1) {
-		if (fd2 != -1) {
-			if ((unsigned int) (fd2) >= (unsigned int) sb->dtablesize) {
-				bsdsocklib_seterrno (ctx, sb, 9); /* EBADF */
-				return -1;
-			}
-			fd2++;
-			s2 = getsock(ctx, sb, fd2);
-			if (s2 != -1) {
-				unregister_socket_events(sb, fd2 - 1);
-				close_socket (s2);
-			}
-			setsd (ctx, sb, fd2, dup (s1));
-			return fd2 - 1;
-		} else {
-			fd2 = getsd (ctx, sb, 1);
-			if (fd2 != -1) {
-				setsd (ctx, sb, fd2, dup (s1));
-				return (fd2 - 1);
-			} else {
-				return -1;
-			}
-		}
-	}
-	return -1;
 }
 
 int host_socket(TrapContext *ctx, SB, int af, int type, int protocol)
@@ -1679,40 +1231,34 @@ int host_socket(TrapContext *ctx, SB, int af, int type, int protocol)
 		setsockopt (s, SOL_SOCKET, SO_REUSEADDR, (const char*)&arg, sizeof(arg));
 	}
 
-	sb->ftable[sd-1] = SF_BLOCKING;
+	sb->ftable[sd-1] = SF_BLOCKING | (type == SOCK_DGRAM ? SF_DGRAM : 0);
 	write_log("socket returns Amiga %d, NativeSide %d\n", sd - 1, s);
 	return sd - 1;
 }
 
-uae_u32 host_bind(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namelen)
+int host_socket_address(TrapContext *ctx, SB, SOCKET_TYPE s,
+	bsdsock_address *value, bsdsock_address_operation operation)
 {
-	uae_u32 success = 0;
-	struct sockaddr_in addr{};
-	int len = sizeof (struct sockaddr_in);
-	int s;
-
-	s = getsock(ctx, sb, sd + 1);
-	if (s == -1) {
-		sb->resultval = -1;
-		bsdsocklib_seterrno (ctx, sb, 9); /* EBADF */
+	struct sockaddr_in address = {};
+	address.sin_family = AF_INET;
+	address.sin_port = htons(value->port);
+	address.sin_addr.s_addr = htonl(value->address);
+	socklen_t length = sizeof(address);
+	int result;
+	if (operation == BSDADDR_BIND)
+		result = ::bind(s, (struct sockaddr*)&address, length);
+	else if (operation == BSDADDR_LOCAL)
+		result = getsockname(s, (struct sockaddr*)&address, &length);
+	else
+		result = getpeername(s, (struct sockaddr*)&address, &length);
+	if (result < 0) {
+		SETERRNO;
 		return -1;
 	}
-
-	write_log("bind(%u[%d], 0x%x, %u) -> ", sd, s, name, namelen);
-	copysockaddr_a2n (&addr, name, namelen);
-	printSockAddr (&addr);
-	if ((success = ::bind (s, (struct sockaddr *)&addr, len)) != (uae_u32)0) {
-		SETERRNO;
-		// Improved error logging
-		write_log("failed (%d: %s)\n", sb->sb_errno, strerror(errno));
-		// Special message for privileged ports
-		if (errno == EACCES && ntohs(addr.sin_port) < 1024) {
-			write_log("bind() failed: Port %d is privileged (<1024), requires root privileges.\n", ntohs(addr.sin_port));
-		}
-	} else {
-		write_log("OK\n");
-	}
-	return success;
+	value->family = 2;
+	value->port = ntohs(address.sin_port);
+	value->address = ntohl(address.sin_addr.s_addr);
+	return 0;
 }
 
 uae_u32 host_listen(TrapContext *ctx, SB, uae_u32 sd, uae_u32 backlog)
@@ -1734,27 +1280,31 @@ uae_u32 host_listen(TrapContext *ctx, SB, uae_u32 sd, uae_u32 backlog)
 	} else {
 		write_log("OK\n");
 	}
+	if (!success)
+		set_listener(s, true);
+	if (!success && (sb->ftable[sd] & REP_ALL))
+		register_socket_events(sb, sd, s, sb->ftable[sd] & REP_ALL);
 	return success;
 }
 
 void host_accept(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namelen)
 {
-	sb->s = getsock(ctx, sb, sd + 1);
-	if (sb->s == -1) {
+	sb->host->s = getsock(ctx, sb, sd + 1);
+	if (sb->host->s == -1) {
 		sb->resultval = -1;
 		bsdsocklib_seterrno (ctx, sb, 9); /* EBADF */
 		return;
 	}
 
-	write_log("accept(%d, %x, %x)\n", sb->s, name, namelen);
-	sb->a_addr    = name;
-	sb->a_addrlen = namelen;
-	sb->action    = 6;
-	sb->len       = sd;
+	write_log("accept(%d, %x, %x)\n", sb->host->s, name, namelen);
+	sb->host->a_addr    = name;
+	sb->host->a_addrlen = namelen;
+	sb->host->action    = 6;
+	sb->host->len       = sd;
 	// used by bsdthr_Accept_2
-	sb->context = ctx;
+	sb->host->context = ctx;
 
-	uae_sem_post (&sb->sem);
+	uae_sem_post (&sb->host->sem);
 
 	WAITSIGNAL;
 	write_log("Accept returns %d\n", sb->resultval);
@@ -1781,22 +1331,27 @@ void host_connect(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namele
 
 	if (s != INVALID_SOCKET) {
 		if (namelen <= MAXADDRLEN) {
-			sb->s = getsock(ctx, sb, sd);
-			sb->a_addr    = name;
-			sb->a_addrlen = namelen;
-			sb->action    = 1;
+			sb->host->s = getsock(ctx, sb, sd);
+			sb->host->a_addr    = name;
+			sb->host->a_addrlen = namelen;
+			sb->host->action    = 1;
 
-			// Notify event monitor that connect is in progress
-			// Note: sd was incremented at start of function, so we must pass sd-1
-			// to match the 0-based descriptor used in registration
-			set_socket_connecting(sb, sd - 1, true);
+			/* A fresh Linux TCP socket already polls as hung up. Do not
+			 * monitor completion until the worker has started connect(). */
+			set_socket_connecting(sb, sd - 1, false);
+			socket_reenable_events(sb, sd - 1, REP_CONNECT | REP_WRITE | REP_ERROR);
 
-			uae_sem_post (&sb->sem);
+			sb->host->context = ctx;
+			uae_sem_post (&sb->host->sem);
 
 			WAITSIGNAL;
 
-			// Implicitly re-enable REP_CONNECT (and REP_WRITE as they are related on success)
-			socket_reenable_events(sb, sd - 1, REP_CONNECT | REP_WRITE);
+			if (sb->resultval < 0 && sb->sb_errno == 36) {
+				set_socket_connecting(sb, sd - 1, true);
+			} else if (sb->resultval == 0 && (sb->ftable[sd - 1] & REP_ALL)) {
+				register_socket_events(sb, sd - 1, s, sb->ftable[sd - 1] & REP_ALL);
+				bsdsock_post_event(sb, sd - 1, REP_CONNECT);
+			}
 		} else {
 			write_log (_T("BSDSOCK: WARNING - Excessive namelen (%d) in connect():%d!\n"), namelen, wscnt);
 		}
@@ -1828,15 +1383,16 @@ void host_sendto (TrapContext *ctx, SB, uae_u32 sd, uae_u32 msg, uae_u8 *hmsg, u
 			realpt = (char*)hmsg;
 		}
 
-		sb->s = s;
-		sb->buf    = realpt;
-		sb->len    = len;
-		sb->flags  = flags;
-		sb->to     = to;
-		sb->tolen  = tolen;
-		sb->action = 2;
+		sb->host->s = s;
+		sb->host->buf    = realpt;
+		sb->host->len    = len;
+		sb->host->flags  = flags;
+		sb->host->to     = to;
+		sb->host->tolen  = tolen;
+		sb->host->action = 2;
 
-		uae_sem_post (&sb->sem);
+		sb->host->context = ctx;
+		uae_sem_post (&sb->host->sem);
 
 		WAITSIGNAL;
 
@@ -1875,15 +1431,16 @@ void host_recvfrom(TrapContext *ctx, SB, uae_u32 sd, uae_u32 msg, uae_u8 *hmsg, 
 		return;
 	}
 
-	sb->s      = s;
-	sb->buf    = realpt;
-	sb->len    = len;
-	sb->flags  = flags;
-	sb->from   = addr;
-	sb->fromlen= addrlen;
-	sb->action = 3;
+	sb->host->s      = s;
+	sb->host->buf    = realpt;
+	sb->host->len    = len;
+	sb->host->flags  = flags;
+	sb->host->from   = addr;
+	sb->host->fromlen= addrlen;
+	sb->host->action = 3;
 
-	uae_sem_post (&sb->sem);
+	sb->host->context = ctx;
+		uae_sem_post (&sb->host->sem);
 
 	WAITSIGNAL;
 
@@ -1891,9 +1448,8 @@ void host_recvfrom(TrapContext *ctx, SB, uae_u32 sd, uae_u32 msg, uae_u8 *hmsg, 
 	socket_reenable_events(sb, sd, REP_READ | REP_OOB);
 }
 
-uae_u32 host_shutdown(SB, uae_u32 sd, uae_u32 how)
+uae_u32 host_shutdown(TrapContext *ctx, SB, uae_u32 sd, uae_u32 how)
 {
-	TrapContext *ctx = sb->context;
 	SOCKET s;
 
 	write_log("shutdown(%d,%d) -> ", sd, how);
@@ -1912,256 +1468,96 @@ uae_u32 host_shutdown(SB, uae_u32 sd, uae_u32 how)
 	return -1;
 }
 
-void host_setsockopt(SB, uae_u32 sd, uae_u32 level, uae_u32 optname, uae_u32 optval, uae_u32 len)
+int host_socket_events(TrapContext *ctx, SB, int sd, SOCKET_TYPE s, int events)
 {
-	TrapContext* ctx = sb->context;
-	int s = getsock(ctx, sb, sd + 1);
-	void* buf = NULL;
-	struct linger sl;
-	struct timeval timeout;
-
-	if (s == INVALID_SOCKET) {
-		sb->resultval = -1;
-		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
-		return;
-	}
-
-	// Handle SO_EVENTMASK (0x2001) - Amiga-specific async event notification
-	// Must be checked BEFORE mapsockoptname validation since it's not in the mapping table
-	// Level 0xFFFF is Amiga's SOL_SOCKET value
-	if (level == 0xFFFF && optname == 0x2001) {
-		uae_u32 eventflags = 0;
-		if (optval && len >= 4) {
-			eventflags = get_long(optval);
-		}
-
-		// Fix for dynAMIte and other apps that rely on implicit Writability after Connect:
-		if (eventflags & REP_CONNECT) {
-			eventflags |= REP_WRITE;
-			write_log("BSDSOCK: Force-enabled REP_WRITE for socket %d (requested mask 0x%x -> 0x%x)\n", sd, get_long(optval), eventflags);
-		}
-
-		BSDTRACE((_T("BSDSOCK: SO_EVENTMASK called for socket %d, eventflags=0x%x\n"), sd, eventflags));
-
-		// Store event mask in ftable (using lower bits)
-		sb->ftable[sd] = (sb->ftable[sd] & ~REP_ALL) | (eventflags & REP_ALL);
-
-		// Register or unregister with event monitor
-		if (eventflags & REP_ALL) {
-			// Register socket for event monitoring
-			register_socket_events(sb, sd, s, eventflags & REP_ALL);
-		} else {
-			// Unregister socket from event monitoring
-			unregister_socket_events(sb, sd);
-			// Clear pending SET_* flags to prevent stale events on fd reuse
-			sb->ftable[sd] &= ~SET_ALL;
-		}
-
-		sb->resultval = 0;
-		return;
-	}
-
-	// Now map the level and option name
-	int nativelevel = mapsockoptlevel(level);
-	int nativeoptname = mapsockoptname(nativelevel, optname);
-
-	// Prevent invalid setsockopt calls
-	if (nativeoptname == -1) {
-		write_log("host_setsockopt: Invalid option 0x%x for level %d (native level %d), not calling setsockopt.\n", optname, level, nativelevel);
-		sb->resultval = -1;
-		errno = EINVAL;
-		SETERRNO;
-		return;
-	}
-
-	if (optval) {
-		/* the option mapping reads and writes a whole int */
-		buf = calloc(1, len < sizeof(int) ? sizeof(int) : len);
-		if (buf == NULL) {
-			sb->resultval = -1;
-			bsdsocklib_seterrno(ctx, sb, 12); // ENOMEM
-			return;
-		}
-		if (nativeoptname == SO_LINGER) {
-			sl.l_onoff = get_long(optval);
-			sl.l_linger = get_long(optval + 4);
-		}
-		else if (nativeoptname == SO_RCVTIMEO || nativeoptname == SO_SNDTIMEO) {
-			timeout.tv_sec = get_long(optval);
-			timeout.tv_usec = get_long(optval + 4);
-		}
-		else {
-			mapsockoptvalue(nativelevel, nativeoptname, optval, buf, len);
-		}
-	}
-	if (nativeoptname == SO_RCVTIMEO || nativeoptname == SO_SNDTIMEO) {
-		sb->resultval = setsockopt(s, nativelevel, nativeoptname, (const char*)&timeout, sizeof(timeout));
-	}
-	else if (nativeoptname == SO_LINGER) {
-		sb->resultval = setsockopt(s, nativelevel, nativeoptname, (const char*)&sl, sizeof(sl));
-	}
-	else {
-		sb->resultval = setsockopt(s, nativelevel, nativeoptname, (const char*)buf, len);
-	}
-	if (buf)
-		free(buf);
-	SETERRNO;
-
-	write_log("setsockopt: sock %d, level %d, 'name' %d(%d), len %d -> %d, %d\n",
-		s, level, optname, nativeoptname, len,
-		sb->resultval, errno);
+	if (events)
+		register_socket_events(sb, sd, s, events);
+	else
+		unregister_socket_events(sb, sd);
+	return 0;
 }
 
-uae_u32 host_getsockopt(TrapContext* ctx, SB, uae_u32 sd, uae_u32 level, uae_u32 optname, uae_u32 optval, uae_u32 optlen)
+int host_socket_error(SOCKET_TYPE s)
 {
-	socklen_t len = 0;
-	int r;
-	int s;
-	int nativelevel = mapsockoptlevel(level);
-	int nativeoptname = mapsockoptname(nativelevel, optname);
-	void* buf = NULL;
-	struct linger sl;
-	struct timeval timeout;
+	int error = 0;
+	socklen_t length = sizeof(error);
+	if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char*)&error, &length) < 0)
+		return mapErrno(errno);
+	return mapErrno(error);
+}
 
-	s = getsock(ctx, sb, sd + 1);
-
-	if (s == INVALID_SOCKET) {
-		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
-		return -1;
-	}
-
-	// Handle SO_EVENTMASK (0x2001) - Amiga-specific, no host equivalent
-	if (level == 0xFFFF && optname == 0x2001) {
-		if (optval && optlen) {
-			int mask = sb->ftable[sd] & REP_ALL;
-			put_long(optval, mask);
-			put_long(optlen, 4);
-		}
-		bsdsocklib_seterrno(ctx, sb, 0);
-		sb->resultval = 0;
+int host_socket_option(TrapContext *ctx, SB, SOCKET_TYPE s,
+	uae_u32 level, uae_u32 name, bsdsock_option *option, bool get)
+{
+	if (get && level == 0xffff && name == 2) {
+		option->value[0] = is_listener(s);
 		return 0;
 	}
-
-	if (optlen) {
-		len = get_long(optlen);
-		/* the option mapping reads and writes a whole int */
-		buf = calloc(1, len < sizeof(int) ? sizeof(int) : len);
-		if (buf == NULL) {
-			return -1;
+	if (get && level == 0xffff && name == 0x1007) {
+		option->value[0] = bsdsock_get_socket_error(s);
+		return 0;
+	}
+	int nativelevel = mapsockoptlevel(level);
+	int nativeopt = mapsockoptname(nativelevel, name);
+	if (nativeopt < 0) {
+		bsdsocklib_seterrno(ctx, sb, 42); /* ENOPROTOOPT */
+		return -1;
+	}
+	int value = option->value[0];
+	unsigned char byte = value;
+	struct linger linger = { (int)option->value[0], (int)option->value[1] };
+	struct timeval timeout = { (time_t)option->value[0], (suseconds_t)option->value[1] };
+	void *data = &value;
+	socklen_t length = sizeof(value);
+	switch (option->kind) {
+	case BSDOPT_BYTE: data = &byte; length = sizeof(byte); break;
+	case BSDOPT_BYTES: data = option->bytes; length = option->length; break;
+	case BSDOPT_LINGER: data = &linger; length = sizeof(linger); break;
+	case BSDOPT_TIMEVAL: data = &timeout; length = sizeof(timeout); break;
+	default: break;
+	}
+	int result = get ? getsockopt(s, nativelevel, nativeopt, data, &length) :
+		setsockopt(s, nativelevel, nativeopt, data, length);
+	if (result < 0) {
+		SETERRNO;
+		return -1;
+	}
+	if (get) {
+		switch (option->kind) {
+		case BSDOPT_BYTE: option->value[0] = byte; break;
+		case BSDOPT_BYTES: option->length = length; break;
+		case BSDOPT_LINGER:
+			option->value[0] = linger.l_onoff;
+			option->value[1] = linger.l_linger;
+			break;
+		case BSDOPT_TIMEVAL:
+			option->value[0] = timeout.tv_sec;
+			option->value[1] = timeout.tv_usec;
+			break;
+		default:
+			option->value[0] = nativelevel == SOL_SOCKET && nativeopt == SO_ERROR ?
+				mapErrno(value) : value;
+			break;
 		}
 	}
-
-	if (nativeoptname == SO_RCVTIMEO || nativeoptname == SO_SNDTIMEO) {
-		len = sizeof(timeout);
-		r = getsockopt(s, nativelevel, nativeoptname, (char*)&timeout, &len);
-	}
-	else if (nativeoptname == SO_LINGER) {
-		len = sizeof(sl);
-		r = getsockopt(s, nativelevel, nativeoptname, (char*)&sl, &len);
-	}
-	else {
-		r = getsockopt(s, nativelevel, nativeoptname, optval ? (char*)buf : NULL, optlen ? &len : NULL);
-	}
-
-	// Write back Amiga-appropriate optlen for size-mismatched types
-	if (r == 0 && optlen) {
-		if (nativeoptname == SO_RCVTIMEO || nativeoptname == SO_SNDTIMEO) {
-			len = 8; // Amiga sizeof(struct timeval) = 4+4
-		} else if (nativeoptname == SO_LINGER) {
-			len = 8; // Amiga sizeof(struct linger) = 4+4
-		}
-	}
-
-	if (optlen)
-		put_long(optlen, len);
-
-	SETERRNO;
-	write_log("getsockopt: sock AmigaSide %d NativeSide %d, level %d, 'name' %x(%d), len %d -> %d, %d\n",
-		sd, s, level, optname, nativeoptname, len, r, errno);
-
-	if (optval) {
-		if (r == 0) {
-			if (nativeoptname == SO_RCVTIMEO || nativeoptname == SO_SNDTIMEO) {
-				put_long(optval, timeout.tv_sec);
-				put_long(optval + 4, timeout.tv_usec);
-			}
-			else if (nativeoptname == SO_LINGER) {
-				put_long(optval, sl.l_onoff);
-				put_long(optval + 4, sl.l_linger);
-			}
-			else {
-				mapsockoptreturn(nativelevel, nativeoptname, optval, buf, len);
-			}
-		}
-	}
-
-	if (buf != NULL)
-		free(buf);
-	return r;
+	return 0;
 }
 
-uae_u32 host_getsockname(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namelen)
+int host_socket_blocking(TrapContext *ctx, SB, SOCKET_TYPE s, bool blocking)
 {
-	int s;
-	socklen_t len = sizeof (struct sockaddr_in);
-	struct sockaddr_in addr{};
-
-	write_log("getsockname(%u, 0x%x, %u) -> ", sd, name, len);
-
-	s = getsock(ctx, sb, sd + 1);
-
-	if (s != INVALID_SOCKET) {
-		if (getsockname (s, (struct sockaddr *)&addr, &len)) {
-			SETERRNO;
-			write_log("failed (%d)\n", sb->sb_errno);
-		} else {
-			int a_nl;
-			write_log("okay\n");
-			a_nl = get_long (namelen);
-			copysockaddr_n2a (name, &addr, a_nl);
-			if (a_nl > 16)
-				put_long (namelen, 16);
-			return 0;
-		}
+	int flags = fcntl(s, F_GETFL);
+	if (flags < 0 || fcntl(s, F_SETFL, blocking ? flags & ~O_NONBLOCK : flags | O_NONBLOCK) < 0) {
+		SETERRNO;
+		return -1;
 	}
-
-	return -1;
+	return 0;
 }
 
-uae_u32 host_getpeername(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namelen)
-{
-	int s;
-	socklen_t len = sizeof (struct sockaddr_in);
-	struct sockaddr_in addr{};
-
-	write_log("getpeername(%u, 0x%x, %u) -> ", sd, name, len);
-
-	s = getsock(ctx, sb, sd + 1);
-
-	if (s != INVALID_SOCKET) {
-		if (getpeername (s, (struct sockaddr *)&addr, &len)) {
-			SETERRNO;
-			write_log("failed (%d)\n", sb->sb_errno);
-		} else {
-			int a_nl;
-			write_log("okay\n");
-			a_nl = get_long (namelen);
-			copysockaddr_n2a (name, &addr, a_nl);
-			if (a_nl > 16)
-				put_long (namelen, 16);
-			return 0;
-		}
-	}
-
-	return -1;
-}
-
-uae_u32 host_IoctlSocket(TrapContext *ctx, SB, uae_u32 sd, uae_u32 request, uae_u32 arg)
+uae_u32 host_socket_ioctl(TrapContext *ctx, SB, uae_u32 sd, uae_u32 request, uae_u32 arg)
 {
 	sd++;
 	int sock = getsock(ctx, sb, sd);
-	int r, argval = get_long (arg);
-	long flags;
+	int r;
 
 	if (sock == INVALID_SOCKET) {
 		sb->resultval = -1;
@@ -2169,40 +1565,7 @@ uae_u32 host_IoctlSocket(TrapContext *ctx, SB, uae_u32 sd, uae_u32 request, uae_
 		return -1;
 	}
 
-	if ((flags = fcntl (sock, F_GETFL)) == -1) {
-		SETERRNO;
-		return -1;
-	}
-
 	switch (request) {
-	case 0x4004667B: /* FIOGETOWN */
-		trap_put_long(ctx, arg, sb->ownertask);
-		return 0;
-
-	case 0x8004667C: /* FIOSETOWN */
-		sb->ownertask = trap_get_long(ctx, arg);
-		return 0;
-	case 0x8004667D: /* FIOASYNC */
-#if defined(O_ASYNC)
-		r = fcntl (sock, F_SETFL, argval ? flags | O_ASYNC : flags & ~O_ASYNC);
-		return r;
-#   else
-		/* O_ASYNC is only available on Linux and BSD systems */
-		return fcntl (sock, F_GETFL);
-#   endif
-
-	case 0x8004667E: /* FIONBIO */
-	{
-		r = fcntl (sock, F_SETFL, argval ?
-			   flags | O_NONBLOCK : flags & ~O_NONBLOCK);
-		if (argval) {
-			sb->ftable[sd-1] &= ~SF_BLOCKING;
-		} else {
-			sb->ftable[sd-1] |= SF_BLOCKING;
-		}
-		return r;
-	}
-
 	case 0x4004667F: /* FIONREAD */
 	{
 		int nbytes = 0;
@@ -2235,7 +1598,7 @@ uae_u32 host_IoctlSocket(TrapContext *ctx, SB, uae_u32 sd, uae_u32 request, uae_
 			if (request == 0xc0206911) { // SIOCGIFFLAGS
 				trap_put_word(ctx, arg + IFNAMSIZ, ifr.ifr_flags);
 			} else { // Address IOCTLs
-				copysockaddr_n2a(arg + IFNAMSIZ, (struct sockaddr_in*)&ifr.ifr_addr, 16);
+				copysockaddr_n2a(ctx, sb, arg + IFNAMSIZ, (struct sockaddr_in*)&ifr.ifr_addr, 16);
 			}
 		}
 		return r;
@@ -2260,7 +1623,7 @@ uae_u32 host_IoctlSocket(TrapContext *ctx, SB, uae_u32 sd, uae_u32 request, uae_
 						trap_put_byte(ctx, bufptr + i + j, ifr->ifr_name[j]);
 					}
 					// Write address
-					copysockaddr_n2a(bufptr + i + IFNAMSIZ, (struct sockaddr_in*)&ifr->ifr_addr, 16);
+					copysockaddr_n2a(ctx, sb, bufptr + i + IFNAMSIZ, (struct sockaddr_in*)&ifr->ifr_addr, 16);
 					i += sizeof(struct ifreq);
 				}
 			}
@@ -2284,213 +1647,130 @@ int host_CloseSocket(TrapContext *ctx, SB, int sd)
 		return -1;
 	}
 
-	/*
-	if (checksd (sb, sd + 1) == 1) {
-	return 0;
-	}
-	*/
 	write_log("CloseSocket Amiga: %d, NativeSide %d\n", sd, s);
 
 	// Unregister from event monitoring if registered
 	unregister_socket_events(sb, sd);
 	// Clear pending event flags to prevent stale GetSocketEvents on fd reuse
 	sb->ftable[sd] &= ~SET_ALL;
+	if (checksd(ctx, sb, sd + 1))
+		return 0;
 
+	bsdsock_forget_socket_error(s);
+	set_listener(s, false);
 	retval = close_socket (s);
 	SETERRNO;
 	releasesock (ctx, sb, sd + 1);
 	return retval;
 }
 
-static void fd_zero(TrapContext *ctx, uae_u32 fdset, uae_u32 nfds)
+bsdsock_wait *host_wait_create()
 {
-	unsigned int i;
-	for (i = 0; i < nfds; i += 32, fdset += 4)
-		trap_put_long(ctx, fdset,0);
+	int descriptors[2];
+	if (pipe(descriptors) < 0)
+		return NULL;
+	if (fcntl(descriptors[0], F_SETFL, O_NONBLOCK) < 0 ||
+		fcntl(descriptors[1], F_SETFL, O_NONBLOCK) < 0) {
+		close(descriptors[0]);
+		close(descriptors[1]);
+		return NULL;
+	}
+	bsdsock_wait *wait = new bsdsock_wait;
+	wait->reader = descriptors[0];
+	wait->writer = descriptors[1];
+	return wait;
 }
 
-uae_u32 bsdthr_WaitSelect(SB)
+void host_wait_destroy(bsdsock_wait *wait)
 {
-	fd_set sets[3];
-	int i, s, set, a_s, max;
-	uae_u32 a_set;
-	struct timeval tv {};
-	int r;
-	TrapContext* ctx = sb->context;
-
-	int nfds = sb->nfds;
-	if (nfds > sb->dtablesize) {
-		write_log(_T("BSDSOCK: WaitSelect nfds (%d) exceeds dtablesize (%d), clamping\n"), nfds, sb->dtablesize);
-		nfds = sb->dtablesize;
-	}
-
-	BSDTRACE((_T("WaitSelect: %d 0x%x 0x%x 0x%x 0x%x 0x%x\n"), sb->nfds, sb->sets[0], sb->sets[1], sb->sets[2], sb->timeout, sb->sigmp));
-
-	if (sb->timeout)
-		BSDTRACE((_T("WaitSelect: timeout %d %d\n"), get_long(sb->timeout), get_long(sb->timeout + 4)));
-
-	FD_ZERO(&sets[0]);
-	FD_ZERO(&sets[1]);
-	FD_ZERO(&sets[2]);
-
-	/* Set up the abort socket */
-	FD_SET(sb->sockabort[0], &sets[0]);
-	FD_SET(sb->sockabort[0], &sets[2]);
-	max = sb->sockabort[0];
-
-	for (set = 0; set < 3; set++) {
-		if (sb->sets[set] != 0) {
-			a_set = sb->sets[set];
-			for (i = 0; i < nfds; i++) {
-				if (bsd_amigaside_FD_ISSET(i, a_set)) {
-					s = getsock(ctx, sb, i + 1);
-					BSDTRACE((_T("WaitSelect: AmigaSide %d set. NativeSide %d.\n"), i, s));
-					if (s == -1) {
-						write_log(_T("BSDSOCK: WaitSelect() called with invalid descriptor %d in set %d.\n"), i, set);
-					} else {
-						FD_SET(s, &sets[set]);
-						if (max < s) max = s;
-					}
-				}
-			}
-		}
-	}
-
-	max++;
-
-	if (sb->timeout) {
-		tv.tv_sec = get_long(sb->timeout);
-		tv.tv_usec = get_long(sb->timeout + 4);
-	}
-
-	BSDTRACE((_T("Select going to select\n")));
-	r = select(max, &sets[0], &sets[1], &sets[2], (sb->timeout == 0) ? NULL : &tv);
-	BSDTRACE((_T("Select returns %d, errno is %d\n"), r, errno));
-	if (r > 0) {
-		/* Socket told us to abort */
-		if (FD_ISSET(sb->sockabort[0], &sets[0])) {
-			/* read from the pipe to reset it */
-			BSDTRACE((_T("WaitSelect aborted from signal\n")));
-			r = 0;
-			for (set = 0; set < 3; set++)
-				if (sb->sets[set] != 0)
-					bsd_amigaside_FD_ZERO(sb->sets[set], nfds);
-			clearsockabort(sb);
-		}
-		else
-			/* This is perhaps slightly inefficient, but I don't care.. */
-			for (set = 0; set < 3; set++) {
-				a_set = sb->sets[set];
-				if (a_set != 0) {
-					bsd_amigaside_FD_ZERO(a_set, nfds);
-					for (i = 0; i < nfds; i++) {
-						a_s = getsock(ctx, sb, i + 1);
-						if (!(a_s < 0)) {
-							if (FD_ISSET(a_s, &sets[set])) {
-								BSDTRACE((_T("WaitSelect: NativeSide %d set. AmigaSide %d.\n"), a_s, i));
-
-								bsd_amigaside_FD_SET(i, a_set);
-							}
-						}
-					}
-				}
-			}
-	} else if (r == 0) {         /* Timeout. I think we're supposed to clear the sets.. */
-		for (set = 0; set < 3; set++)
-			if (sb->sets[set] != 0)
-				bsd_amigaside_FD_ZERO(sb->sets[set], nfds);
-	}
-	BSDTRACE((_T("WaitSelect: r=%d errno=%d\n"), r, errno));
-	return r;
+	close(wait->reader);
+	close(wait->writer);
+	delete wait;
 }
 
-void host_WaitSelect(TrapContext *ctx, SB, uae_u32 nfds, uae_u32 readfds, uae_u32 writefds, uae_u32 exceptfds, uae_u32 timeout, uae_u32 sigmp)
+void host_wait_cancel(bsdsock_wait *wait)
 {
-	uae_u32 wssigs = (sigmp) ? trap_get_long(ctx, sigmp) : 0;
-	uae_u32 sigs;
+	char byte = 1;
+	while (write(wait->writer, &byte, 1) < 0 && errno == EINTR) {}
+}
 
-	if (wssigs) {
-		trap_call_add_dreg(ctx, 0, 0);
-		trap_call_add_dreg(ctx, 1, wssigs);
-		sigs = trap_call_lib(ctx, sb->sysbase, -0x132) & wssigs; // SetSignal()
-		if (sigs) {
-			put_long (sigmp, sigs);
-			// Check for zero address -> otherwise WinUAE crashes
-			if (readfds)
-				fd_zero(ctx, readfds,nfds);
-			if (writefds)
-				fd_zero(ctx, writefds,nfds);
-			if (exceptfds)
-				fd_zero(ctx, exceptfds,nfds);
-			sb->resultval = 0;
-			bsdsocklib_seterrno (ctx, sb, 0);
-			return;
-		}
+int host_wait_poll(bsdsock_wait *wait, bsdsock_pollfd *fds,
+	unsigned int count, int milliseconds, int *error)
+{
+#ifdef __APPLE__
+	/* Darwin poll() misses TCP urgent data. Use its unbounded select ABI
+	 * with dynamically sized native bitmaps, rather than FD_SET macros. */
+	int highest = wait->reader;
+	for (unsigned int i = 0; i < count; i++)
+		highest = std::max(highest, fds[i].socket);
+	std::vector<uae_u32> sets[3];
+	for (int set = 0; set < 3; set++)
+		sets[set].resize((highest + 32) / 32);
+	sets[0][wait->reader / 32] |= 1U << (wait->reader % 32);
+	for (unsigned int i = 0; i < count; i++) {
+		fds[i].ready = 0;
+		for (int set = 0; set < 3; set++)
+			if (fds[i].events & (1U << set))
+				sets[set][fds[i].socket / 32] |= 1U << (fds[i].socket % 32);
 	}
-
-	if (nfds == 0 && wssigs == 0 && timeout == 0) {
-		/* Nothing to wait for: no sockets, no signals, no timeout */
-		if (readfds)
-			fd_zero(ctx, readfds, nfds);
-		if (writefds)
-			fd_zero(ctx, writefds, nfds);
-		if (exceptfds)
-			fd_zero(ctx, exceptfds, nfds);
-		sb->resultval = 0;
-		bsdsocklib_seterrno(ctx, sb, 0);
-		return;
+	timeval timeout = { milliseconds / 1000, (milliseconds % 1000) * 1000 };
+	int result = select(highest + 1, (fd_set*)sets[0].data(),
+		(fd_set*)sets[1].data(), (fd_set*)sets[2].data(),
+		milliseconds < 0 ? NULL : &timeout);
+	if (result < 0) {
+		*error = mapErrno(errno);
+		return *error == 4 ? -3 : -1;
 	}
-
-	sb->nfds = nfds;
-	sb->sets [0] = readfds;
-	sb->sets [1] = writefds;
-	sb->sets [2] = exceptfds;
-	sb->timeout  = timeout;
-	sb->sigmp    = wssigs;
-	sb->context  = ctx;
-	sb->action   = 5;
-
-	uae_sem_post (&sb->sem);
-
-	trap_call_add_dreg(ctx, 0, (((uae_u32)1) << sb->signal) | sb->eintrsigs | wssigs);
-	sigs = trap_call_lib(ctx, sb->sysbase, -0x13e);	// Wait()
-
-	if (sigmp)
-		trap_put_long(ctx, sigmp, sigs & wssigs);
-
-	if (sigs & wssigs) {
-		/* Received the signals we were waiting on */
-		BSDTRACE((_T("WaitSelect: got signal(s) %x\n"), sigs));
-
-
-		if (!(sigs & (((uae_u32)1) << sb->signal))) {
-			sockabort (sb);
-			WAITSIGNAL;
-			sb->resultval = 0;
-		}
-		/*
-		if (readfds)
-			fd_zero(ctx, readfds, nfds);
-		if (writefds)
-			fd_zero(ctx, writefds, nfds);
-		if (exceptfds)
-			fd_zero(ctx, exceptfds, nfds);
-		*/
-
-		bsdsocklib_seterrno (ctx, sb, 0);
-	} else if (sigs & sb->eintrsigs) {
-		/* Wait select was interrupted */
-		BSDTRACE((_T("WaitSelect: interrupted\n")));
-
-		if (!(sigs & (((uae_u32)1) << sb->signal))) {
-			sockabort (sb);
-			WAITSIGNAL;
-		}
-
-		sb->resultval = -1;
-		bsdsocklib_seterrno (ctx, sb, mapErrno (EINTR));
+	if (sets[0][wait->reader / 32] & (1U << (wait->reader % 32)))
+		return -2;
+	for (unsigned int i = 0; i < count; i++)
+		for (int set = 0; set < 3; set++)
+			if (sets[set][fds[i].socket / 32] & (1U << (fds[i].socket % 32)))
+				fds[i].ready |= 1U << set;
+	return result;
+#else
+	std::vector<struct pollfd> native(count + 1);
+	native[0].fd = wait->reader;
+	native[0].events = POLLIN;
+	for (unsigned int i = 0; i < count; i++) {
+		fds[i].ready = 0;
+		native[i + 1].fd = fds[i].socket;
+		if (fds[i].events & BSDPOLL_READ) native[i + 1].events |= POLLIN;
+		if (fds[i].events & BSDPOLL_WRITE) native[i + 1].events |= POLLOUT;
+		if (fds[i].events & BSDPOLL_EXCEPT) native[i + 1].events |= POLLPRI | POLLRDBAND;
 	}
-	clearsockabort(sb);
+	bsdsock_deadline deadline(milliseconds < 0 ? -1 : (uae_s64)milliseconds * 1000);
+	for (;;) {
+		int result = poll(native.data(), (unsigned int)native.size(), deadline.remaining_ms());
+		if (result < 0) {
+			*error = mapErrno(errno);
+			return *error == 4 ? -3 : -1;
+		}
+		if (native[0].revents)
+			return -2;
+		int ready = 0;
+		for (unsigned int i = 0; i < count; i++) {
+			int events = native[i + 1].revents;
+			if (events & POLLNVAL) {
+				*error = 9;
+				return -1;
+			}
+			fds[i].ready = 0;
+			if (events & (POLLIN | POLLHUP | POLLERR)) fds[i].ready |= BSDPOLL_READ;
+			if (events & (POLLOUT | POLLHUP | POLLERR)) fds[i].ready |= BSDPOLL_WRITE;
+			if (events & (POLLPRI | POLLRDBAND)) fds[i].ready |= BSDPOLL_EXCEPT;
+			fds[i].ready &= fds[i].events;
+			if (fds[i].ready)
+				ready++;
+			else if (events & (POLLHUP | POLLERR))
+				/* A hangup is not urgent data. Keep waiting on the other
+				 * sockets and cancellation pipe without spinning on it. */
+				native[i + 1].fd = -1;
+		}
+		if (ready || result == 0)
+			return ready;
+	}
+#endif
 }
 
 uae_u32 host_inet_addr(const char *text)
@@ -2594,16 +1874,16 @@ void host_getservbynameport(TrapContext *ctx, SB, uae_u32 nameport, uae_u32 prot
 
 void host_gethostbynameaddr (TrapContext *ctx, SB, uae_u32 name, uae_u32 namelen, long addrtype)
 {
-	sb->name      = name;
-	sb->a_addrlen = namelen;
-	sb->flags     = addrtype;
+	sb->host->name      = name;
+	sb->host->a_addrlen = namelen;
+	sb->host->flags     = addrtype;
 	if (addrtype == -1)
-		sb->action  = 4;
+		sb->host->action  = 4;
 	else
-		sb->action = 7;
+		sb->host->action = 7;
 
 	drop_hostent(sb);
-	uae_sem_post (&sb->sem);
+	uae_sem_post (&sb->host->sem);
 
 	WAITSIGNAL;
 
