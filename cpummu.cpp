@@ -377,20 +377,6 @@ static ALWAYS_INLINE int mmu_get_fc(bool super, bool data)
 	return (super ? 4 : 0) | (data ? 1 : 2);
 }
 
-void mmu_hardware_bus_error(uaecptr addr, uae_u32 v, bool read, bool ins, int size)
-{
-	uae_u32 fc;
-	
-	if (ismoves) {
-		fc = read ? regs.sfc : regs.dfc;
-	} else {
-		fc = (regs.s ? 4 : 0) | (ins ? 2 : 1);
-	}
-	// A bus error (TEA) on a 68060 sets RE or WE in the FSLW; without them
-	// the fault looks like an MMU fault and handlers retry the access.
-	mmu_bus_error(addr, v, fc, !read, size, read ? MMU_FSLW_RE : MMU_FSLW_WE, true);
-}
-
 bool mmu_is_super_access(bool read)
 {
 	if (!ismoves) {
@@ -530,6 +516,7 @@ void mmu_bus_error(uaecptr addr, uae_u32 val, int fc, bool write, int size,uae_u
 	rmw_cycle = false;
 	locked_rmw_cycle = false;
 	regs.mmu_fault_addr = addr;
+	hardware_bus_error = 0;
 
 #if 0
 	activate_debugger ();
