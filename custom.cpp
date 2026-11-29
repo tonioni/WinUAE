@@ -12040,6 +12040,7 @@ static void check_hsyncs(void)
 	}
 }
 
+// Wide DMA increments do not carry out of the low address bits.
 static void addmodfm(uae_u32 *addr, int add, int mod, int fm)
 {
 	uae_u32 pt = *addr;
