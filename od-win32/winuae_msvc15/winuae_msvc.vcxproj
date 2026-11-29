@@ -3357,6 +3357,7 @@
     <ClCompile Include="..\..\od-generic\bsdsocket_wait.cpp" />
     <ClCompile Include="..\..\od-generic\bsdsocket_host.cpp" />
     <ClCompile Include="..\..\bsdsocket_results.cpp" />
+    <ClCompile Include="..\..\od-generic\bsdsocket_netdb.cpp" />
     <ClCompile Include="..\..\bsdsocket.cpp" />
     <ClCompile Include="..\..\catweasel.cpp" />
     <ClCompile Include="..\..\cd32_fmv.cpp" />

@@ -1783,7 +1783,7 @@ endif()
 if(WINUAE_UNIX_WITH_BSDSOCKET)
     set(WINUAE_UNIX_ENABLE_BSDSOCKET ON)
     target_compile_definitions(winuae_unix_core_defs INTERFACE BSDSOCKET=1)
-    list(APPEND WINUAE_UNIX_EXTRA_SOURCES od-unix/bsdsock_unix.cpp bsdsocket_results.cpp od-generic/bsdsocket_host.cpp od-generic/bsdsocket_wait.cpp)
+    list(APPEND WINUAE_UNIX_EXTRA_SOURCES od-unix/bsdsock_unix.cpp bsdsocket_results.cpp od-generic/bsdsocket_host.cpp od-generic/bsdsocket_wait.cpp od-generic/bsdsocket_netdb.cpp)
 endif()
 
 if(WINUAE_UNIX_WITH_UAESCSI)
@@ -2378,6 +2378,7 @@ winuae_unix_register_test(winuae_unix_registry_test)
 
 add_executable(winuae_unix_socket_results_test EXCLUDE_FROM_ALL
     bsdsocket_results.cpp
+    od-generic/bsdsocket_netdb.cpp
     od-unix/bsdsocket_results_test.cpp
 )
 target_include_directories(winuae_unix_socket_results_test PRIVATE

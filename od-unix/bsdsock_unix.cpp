@@ -91,6 +91,7 @@
 #include <string>
 #include <unordered_map>
 #include <set>
+#include "bsdsocket_netdb.h"
 struct bsdsock_host_data {
     uae_sem_t completion;
     uae_sem_t sem;		/* semaphore to notify the socket thread of work */
@@ -1839,6 +1840,11 @@ uae_u32 host_gethostname(TrapContext *ctx, uae_u32 name, uae_u32 namelen)
 }
 
 // --- Wrap getservbyname, getservbyport, getprotobyname, getprotobynumber with mutex ---
+
+FILE *host_networks_file()
+{
+	return fopen("/etc/networks", "r");
+}
 
 void host_getprotobyname (TrapContext *ctx, SB, uae_u32 name)
 {

@@ -6,6 +6,7 @@
 #include <sys/filio.h>
 #include <sys/uio.h>
 #include <netinet/in.h>
+#include <netdb.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -41,6 +42,27 @@ int main(void)
     SocketBase = OpenLibrary("bsdsocket.library", 4);
     if (!SocketBase) return 20;
     SocketBaseTags(SBTM_SETVAL(SBTC_ERRNOLONGPTR), (ULONG)&socket_errno, TAG_DONE);
+    {
+        struct netent *entry = getnetbyname((STRPTR)"loopback");
+        if (entry) {
+            CHECK(entry->n_addrtype == AF_INET && entry->n_net == 127);
+            CHECK(entry->n_name && entry->n_aliases);
+            if (entry->n_aliases && entry->n_aliases[0]) {
+                char alias[256];
+                strncpy(alias, (char *)entry->n_aliases[0], sizeof(alias));
+                alias[255] = 0;
+                entry = getnetbyname((STRPTR)alias);
+                CHECK(entry && entry->n_net == 127);
+            }
+            entry = getnetbyaddr(127, AF_INET);
+            CHECK(entry && entry->n_addrtype == AF_INET && entry->n_net == 127);
+        } else {
+            printf("SKIP: host has no loopback network entry\n");
+        }
+        CHECK(getnetbyname((STRPTR)"bsdsocket-regression-nonexistent") == NULL);
+        CHECK(getnetbyaddr(127, -1) == NULL && socket_errno == 47);
+        CHECK(getnetbyname(NULL) == NULL && socket_errno == 14);
+    }
     {
         int raw = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
         if (raw >= 0) {

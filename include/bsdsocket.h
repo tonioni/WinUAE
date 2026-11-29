@@ -66,6 +66,8 @@ struct socketbase {
     uae_u32 protoentsize;
     uae_u32 servent;		/* pointer to the current servent structure (Amiga mem) */
     uae_u32 serventsize;
+    uae_u32 netent;
+    uae_u32 netentsize;
     uae_u32 sigstosend;
     uae_u32 eventsigs;		/* EVENT sigmask */
     uae_u32 eintrsigs;		/* EINTR sigmask */
@@ -179,8 +181,6 @@ extern uae_u32 host_Inet_NetOf (void);
 extern uae_u32 host_Inet_MakeAddr (void);
 extern uae_u32 host_inet_network (void);
 extern void host_gethostbynameaddr (TrapContext *, SB, uae_u32, uae_u32, long);
-extern uae_u32 host_getnetbyname (void);
-extern uae_u32 host_getnetbyaddr (void);
 extern void host_getservbynameport (TrapContext *, SB, uae_u32, uae_u32, uae_u32);
 extern void host_getprotobyname (TrapContext *, SB, uae_u32);
 extern void host_getprotobynumber (TrapContext *, SB, uae_u32);

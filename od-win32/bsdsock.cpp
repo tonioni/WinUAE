@@ -31,6 +31,7 @@
 #include "traps.h"
 #include "bsdsocket.h"
 #include "bsdsocket_results.h"
+#include "bsdsocket_netdb.h"
 #include "bsdsocket_host.h"
 #include "bsdsocket_wait.h"
 
@@ -2077,6 +2078,18 @@ kludge:
 
 	release_get_thread (tindex);
 
+}
+
+FILE *host_networks_file()
+{
+	/* Winsock has no getnetbyname/getnetbyaddr. Use the native TCP/IP
+	 * networks file and the shared BSD database parser. */
+	wchar_t directory[MAX_PATH];
+	UINT length = GetSystemDirectoryW(directory, MAX_PATH);
+	if (!length || length >= MAX_PATH)
+		return NULL;
+	std::wstring path = std::wstring(directory) + L"\\drivers\\etc\\networks";
+	return _wfopen(path.c_str(), L"r");
 }
 
 void host_getprotobyname(TrapContext *ctx, SB, uae_u32 name)

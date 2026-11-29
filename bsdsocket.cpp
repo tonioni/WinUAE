@@ -24,6 +24,8 @@
 #include "traps.h"
 #include "bsdsocket.h"
 #include "bsdsocket_host.h"
+#include "bsdsocket_results.h"
+#include "bsdsocket_netdb.h"
 #include "threaddep/thread.h"
 #include "native2amiga.h"
 #include "debug.h"
@@ -569,6 +571,9 @@ static void free_socketbase (TrapContext *ctx)
 			trap_call_add_dreg(ctx, 0, sb->hostentsize);
 			trap_call_lib(ctx, sb->sysbase, -0xD2); /* FreeMem */
 
+		}
+		if (sb->netent) {
+			uae_FreeMem(ctx, sb->netent, sb->netentsize, sb->sysbase);
 		}
 		if (sb->protoent) {
 			trap_call_add_areg(ctx, 1, sb->protoent);
@@ -1182,18 +1187,55 @@ static uae_u32 REGPARAM2 bsdsocklib_gethostbyaddr (TrapContext *ctx)
 	return sb->sb_herrno ? 0 : sb->hostent;
 }
 
+static uae_u32 lookup_network(TrapContext *ctx, socketbase *sb,
+	const char *name, uae_u32 network, int type)
+{
+	bsdsock_netent entry;
+	if (type != 2) { /* AF_INET */
+		bsdsocklib_seterrno(ctx, sb, 47); /* EAFNOSUPPORT */
+		bsdsocklib_setherrno(ctx, sb, 3); /* NO_RECOVERY */
+		return 0;
+	}
+	if (!host_getnetbynameaddr(name, network, &entry)) {
+		bsdsocklib_seterrno(ctx, sb, 0);
+		bsdsocklib_setherrno(ctx, sb, 1); /* HOST_NOT_FOUND */
+		return 0;
+	}
+	std::vector<const char*> aliases;
+	for (const auto &alias : entry.aliases)
+		aliases.push_back(alias.c_str());
+	aliases.push_back(NULL);
+	return bsdsock_copy_netent(ctx, sb, entry.name.c_str(), aliases.data(),
+		type, entry.network) ? sb->netent : 0;
+}
+
 /* getnetbyname(name)(a0) */
 static uae_u32 REGPARAM2 bsdsocklib_getnetbyname (TrapContext *ctx)
 {
-	write_log (_T("bsdsocket: UNSUPPORTED: getnetbyname()\n"));
+	socketbase *sb = get_socketbase(ctx);
+	uaecptr address = trap_get_areg(ctx, 0);
+	char name[256];
+	for (unsigned int i = 0; i < sizeof name; i++) {
+		if (!address || address > 0xffffffffU - i ||
+			!trap_valid_address(ctx, address + i, 1)) {
+			bsdsocklib_seterrno(ctx, sb, 14); /* EFAULT */
+			bsdsocklib_setherrno(ctx, sb, 3);
+			return 0;
+		}
+		name[i] = trap_get_byte(ctx, address + i);
+		if (!name[i])
+			return lookup_network(ctx, sb, name, 0, 2);
+	}
+	bsdsocklib_seterrno(ctx, sb, 63); /* ENAMETOOLONG */
+	bsdsocklib_setherrno(ctx, sb, 3);
 	return 0;
 }
 
 /* getnetbyaddr(net, type)(d0/d1) */
 static uae_u32 REGPARAM2 bsdsocklib_getnetbyaddr (TrapContext *ctx)
 {
-	write_log (_T("bsdsocket: UNSUPPORTED: getnetbyaddr()\n"));
-	return 0;
+	return lookup_network(ctx, get_socketbase(ctx), NULL,
+		trap_get_dreg(ctx, 0), trap_get_dreg(ctx, 1));
 }
 
 /* getservbyname(name, proto)(a0/a1) */
