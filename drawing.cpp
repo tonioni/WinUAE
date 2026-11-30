@@ -6852,12 +6852,13 @@ static void select_lts(void)
 		if (hresolution == RES_LORES) {
 			lts = lts_null;
 		} else {
-			int idx = hresolution;
+			int oddeven = denise_max_odd_even ? 1 : 0;
+			int idx = hresolution * 2 + oddeven;
 			if (idx == RES_HIRES && currprefs.gfx_lores_mode) {
 				if (need_genlock_data) {
-					lts = lts_ecs_shres_dhires_genlock_filtered;
+					lts = oddeven ? lts_ecs_shres_n1_dhires_genlock_filtered : lts_ecs_shres_n0_dhires_genlock_filtered;
 				} else {
-					lts = lts_ecs_shres_dhires_filtered;
+					lts = oddeven ? lts_ecs_shres_n1_dhires_filtered : lts_ecs_shres_n0_dhires_filtered;
 				}
 			} else {
 				if (need_genlock_data) {
