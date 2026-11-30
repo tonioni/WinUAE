@@ -544,7 +544,7 @@ static ALWAYS_INLINE uae_u32 mmu_get_user_long(uaecptr addr, bool super, bool wr
 	uae_u32 v = x_phys_get_long(paddr);
 
 	if (hardware_bus_error) {
-		mmu_bus_error(addr, v, FC_DATA, false, size, MMU_FSLW_RE, true);
+		mmu_bus_error(addr, v, super ? 5 : 1, false, size, MMU_FSLW_RE, true);
 	}
 	return v;
 }
@@ -580,7 +580,7 @@ static ALWAYS_INLINE uae_u16 mmu_get_user_word(uaecptr addr, bool super, bool wr
 	uae_u16 v = x_phys_get_word(paddr);
 
 	if (hardware_bus_error) {
-		mmu_bus_error(addr, v, FC_DATA, false, size, MMU_FSLW_RE, true);
+		mmu_bus_error(addr, v, super ? 5 : 1, false, size, MMU_FSLW_RE, true);
 	}
 
 	return v;
@@ -652,7 +652,7 @@ static ALWAYS_INLINE void mmu_put_user_long(uaecptr addr, uae_u32 val, bool supe
 	x_phys_put_long(paddr, val);
 
 	if (hardware_bus_error) {
-		mmu_bus_error(addr, val, super ? 5 : 1, false, size, MMU_FSLW_WE, true);
+		mmu_bus_error(addr, val, super ? 5 : 1, true, size, MMU_FSLW_WE, true);
 	}
 }
 
@@ -686,7 +686,7 @@ static ALWAYS_INLINE void mmu_put_user_word(uaecptr addr, uae_u16 val, bool supe
 	x_phys_put_word(paddr, val);
 
 	if (hardware_bus_error) {
-		mmu_bus_error(addr, val, super ? 5 : 1, false, size, MMU_FSLW_WE, true);
+		mmu_bus_error(addr, val, super ? 5 : 1, true, size, MMU_FSLW_WE, true);
 	}
 }
 
@@ -720,7 +720,7 @@ static ALWAYS_INLINE void mmu_put_user_byte(uaecptr addr, uae_u8 val, bool super
 	x_phys_put_byte(paddr, val);
 
 	if (hardware_bus_error) {
-		mmu_bus_error(addr, val, super ? 5 : 1, false, size, MMU_FSLW_WE, true);
+		mmu_bus_error(addr, val, super ? 5 : 1, true, size, MMU_FSLW_WE, true);
 	}
 }
 
