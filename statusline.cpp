@@ -608,7 +608,11 @@ void statusbar_get_state(statusbar_state *state)
 	state->rtg = adisplays[0].picasso_on;
 	state->refresh_rate = p96vblank;
 	state->ppc = is_ppc_cpu(&currprefs);
+#ifdef WITH_PPC
 	state->ppc_active = ppc_state == PPC_STATE_ACTIVE;
+#else
+	state->ppc_active = false;
+#endif
 	int x86 = is_x86_cpu(&currprefs);
 	state->x86 = x86 > 0 ? (x86 == X86_STATE_ACTIVE ? 1 : 2) : 0;
 }
