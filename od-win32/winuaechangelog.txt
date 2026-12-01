@@ -1,4 +1,15 @@
 
+Beta 25:
+
+- If ECS Denise sprite hires x position bit in SPRxCTL is set and bitplane is not superhires: first pixel of sprite is not drawn and it also is not included in collision detection. b24 included it in collision detection.
+- ECS Denise superhires BPLCON1 even scroll value was used for both odd and even planes. Dual playfield does nothing on ECS Denise superhires but odd/even scroll values still work normally.
+- Borderblank ending 1 shres pixel too early works again. In b15 it caused side-effects but was fixed incorrectly.
+- Hardware bus error generated and MMU emulation enabled and address was MMU translated: MMU translated physical address was stored in bus error stack frame. It should be logical address.
+- Do directory filesystem ACTION_LOCK file/directory existing check only if it is host side directory filesystem, not for archives or CDFS.
+- CVPPC/BPPC (Permedia 2) compatibility fixes.
+- Voodoo 3 texture cache was not flushed when texture was updated by direct writing to VRAM.
+- 68060 softfloat mode unsupported datatype exception fix.
+- bsdsocket emulation refactored (common/host specific split update) and some fixes. (SR)
 
 Beta 24:
 
