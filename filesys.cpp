@@ -4967,6 +4967,7 @@ static uae_u32 REGPARAM2 fsmisc_helper(TrapContext *ctx)
 	case 3:
 		uae_u32 t = getlocaltime ();
 		uae_u32 secs = (uae_u32)t - (8 * 365 + 2) * 24 * 60 * 60;
+		write_log("getlocaltime %u %u\n", t, secs);
 		return secs;
 	}
 	return 0;
