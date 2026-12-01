@@ -6854,7 +6854,7 @@ static void select_lts(void)
 		} else {
 			int oddeven = denise_max_odd_even ? 1 : 0;
 			int idx = hresolution * 2 + oddeven;
-			if (idx == RES_HIRES && currprefs.gfx_lores_mode) {
+			if (hresolution == RES_HIRES && currprefs.gfx_lores_mode) {
 				if (need_genlock_data) {
 					lts = oddeven ? lts_ecs_shres_n1_dhires_genlock_filtered : lts_ecs_shres_n0_dhires_genlock_filtered;
 				} else {
