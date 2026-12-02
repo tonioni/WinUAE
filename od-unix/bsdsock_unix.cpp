@@ -97,6 +97,7 @@ struct bsdsock_host_data {
     uae_sem_t sem;		/* semaphore to notify the socket thread of work */
     uae_thread_id thread;	/* socket thread */
     int  sockabort[2];		/* pipe used to tell the thread to abort a select */
+    volatile uae_atomic finished;	/* set by the thread before it signals */
     int action;
     int s;			/* for accept */
     uae_u32 name;		/* For gethostbyname */
@@ -151,10 +152,16 @@ void clearsockabort (SB);
 
 static void unix_wait_signal(TrapContext *ctx, SB)
 {
-	waitsig(ctx, sb);
-	/* A guest signal may arrive before the worker has finished writing its
-	 * result. Do not let the guest reuse its buffers until completion. */
+	/* The signal says little by itself. When a break ends this wait, the
+	 * worker's signal can still be on its way and then arrives during a later
+	 * call. Wait again unless the worker says that it has finished: blocking
+	 * on the semaphore instead would stop the emulation until it has. */
+	do {
+		waitsig(ctx, sb);
+	} while (!sb->eintr && !sb->host->finished);
+	/* Do not let the guest reuse its buffers until completion. */
 	uae_sem_wait(&sb->host->completion);
+	atomic_and(&sb->host->finished, 0);
 	/* A worker that was interrupted reports that itself. One that finished
 	 * first keeps its result: the data it received or sent, or the socket it
 	 * accepted, must reach the guest. It never read the abort request then,
@@ -1100,6 +1107,7 @@ static void bsdlib_threadfunc(void* arg)
 			break;
 		}
 		}
+		atomic_or(&sb->host->finished, 1);
 		SETSIGNAL;
 		uae_sem_post(&sb->host->completion);
 	}
