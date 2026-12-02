@@ -1874,7 +1874,7 @@ static unsigned int thread_get2 (void *indexp)
 				}
 
 				if (type) {
-					serv = getservbyport(nameport, proto_rp);
+					serv = getservbyport(htons((unsigned short)nameport), proto_rp);
 				} else {
 					if (addr_valid(_T("thread_get4"), nameport, 1)) {
 						name_rp = (char*)get_real_address(nameport);
