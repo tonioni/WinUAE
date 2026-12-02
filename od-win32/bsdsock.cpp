@@ -679,16 +679,8 @@ void host_accept(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namelen
 		return;
 	}
 	uae_u32 capacity = 0;
-	if (name) {
-		if (!namelen || !trap_valid_address(ctx, namelen, 4)) {
-			bsdsocklib_seterrno(ctx, sb, 14);
-			return;
-		}
-		capacity = trap_get_long(ctx, namelen);
-		if ((uae_s32)capacity < 0 || !trap_valid_address(ctx, name, capacity < 16 ? capacity : 16)) {
-			bsdsocklib_seterrno(ctx, sb, 14);
-			return;
-		}
+	if (!bsdsock_address_buffer(ctx, sb, name, namelen, &capacity)) {
+		return;
 	}
 	bsdsock_deadline deadline(socket_timeout(s, true));
 	sockaddr_in address = {};
@@ -1147,11 +1139,10 @@ void host_recvfrom(TrapContext *ctx, SB, uae_u32 sd, uae_u32 msg, uae_u8 *hmsg, 
 		}
 
 		if (addr) {
-			if (!addr_valid (_T("host_recvfrom1"), addrlen, 4))
+			if (!bsdsock_address_buffer(ctx, sb, addr, addrlen, &capacity)) {
+				sb->resultval = -1;
 				return;
-			capacity = trap_get_long(ctx, addrlen);
-			if (!addr_valid (_T("host_recvfrom2"), addr, capacity < 16 ? capacity : 16))
-				return;
+			}
 			rp_addr = (struct sockaddr *)&native_address;
 		}
 
