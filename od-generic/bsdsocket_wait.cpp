@@ -139,9 +139,10 @@ void host_WaitSelect(TrapContext *ctx, SB, uae_u32 nfds,
 				request.fds.push_back({ socket, events, 0, (int)fd });
 			}
 		}
-		/* Preserve the library's immediate no-work return. A timeout alone
-		 * still waits, including when nfds is zero. */
-		if (!request.fds.empty() || timeout || wanted) {
+		/* Only a call with nothing to wait for at all returns at once. One
+		 * with descriptors but none selected waits like select() does, and
+		 * a timeout or signals alone wait when nfds is zero. */
+		if (nfds || timeout || wanted) {
 			request.native = host_wait_create();
 			if (!request.native) {
 				bsdsocklib_seterrno(ctx, sb, 12);
