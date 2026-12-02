@@ -2015,6 +2015,14 @@ static int unix_video_poll_internal(bool *quit_requested, bool input_events)
                     s_status_click_button = 0;
                     break;
                 }
+                if (button == 2 && (currprefs.input_mouse_untrap & MOUSEUNTRAP_MIDDLEBUTTON)) {
+                    // Like Windows: the middle button releases the mouse and
+                    // is never passed on to the Amiga.
+                    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && s_mouse_grabbed) {
+                        unix_video_change_mouse_grab(false);
+                    }
+                    break;
+                }
                 if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && !s_mouse_grabbed) {
                     unix_video_change_mouse_grab(true);
                 }

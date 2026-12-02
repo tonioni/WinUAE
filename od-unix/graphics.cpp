@@ -370,7 +370,15 @@ int check_prefs_changed_gfx(void)
     bool changed = unix_runtime_graphics_prefs_changed(0);
     bool filter_changed = unix_filter_prefs_changed();
 
-    if (!unix_graphics_initialized || (!changed && !filter_changed && !flags)) {
+    if (!unix_graphics_initialized) {
+        return 0;
+    }
+    if (config_changed) {
+        /* Like win32gfx.cpp. Needs no redraw, so it is not reported as a
+           change. */
+        currprefs.input_mouse_untrap = changed_prefs.input_mouse_untrap;
+    }
+    if (!changed && !filter_changed && !flags) {
         return 0;
     }
 
