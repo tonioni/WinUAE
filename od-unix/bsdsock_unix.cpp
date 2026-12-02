@@ -1341,7 +1341,6 @@ void host_accept(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namelen
 		/* The worker returns the native socket. */
 		int s = sb->resultval;
 		int s2 = getsd (ctx, sb, s);
-		long flags;
 
 		sb->resultval = -1;
 		if (s2 == -1) {
@@ -1350,10 +1349,12 @@ void host_accept(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namelen
 			bsdsocklib_seterrno (ctx, sb, 24); /* EMFILE */
 			return;
 		}
-		if ((flags = fcntl (s, F_GETFL)) == -1)
-			flags = 0;
-		fcntl (s, F_SETFL, flags & ~O_NONBLOCK); /* @@@ Don't do this if it's supposed to stay nonblocking... */
 		sb->ftable[s2-1] = sb->ftable[sd] & ~(REP_ALL | SET_ALL | SF_BLOCKINGINPROGRESS); /* new socket inherits the old socket's properties */
+		/* That includes its blocking mode, which not every host passes on. */
+		int flags = fcntl (s, F_GETFL);
+		if (flags != -1) {
+			fcntl (s, F_SETFL, (sb->ftable[sd] & SF_BLOCKING) ? flags & ~O_NONBLOCK : flags | O_NONBLOCK);
+		}
 		peer_to_guest(ctx, sb, name, namelen, capacity);
 		sb->resultval = s2 - 1;
 	}
