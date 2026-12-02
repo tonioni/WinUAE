@@ -55,8 +55,9 @@ static int set_event_mask(TrapContext *ctx, SB, int sd, SOCKET_TYPE socket, int 
 uae_u32 host_IoctlSocket(TrapContext *ctx, SB, uae_u32 sd, uae_u32 request, uae_u32 arg)
 {
 	SOCKET_TYPE socket = getsock(ctx, sb, sd + 1);
-	if (socket == INVALID_SOCKET)
-		return -1;
+	if (socket == INVALID_SOCKET) {
+		return socket_error(ctx, sb, 9); /* EBADF */
+	}
 	if (request == 0x4004667b || request == 0x8004667c || request == 0x8004667d ||
 		request == 0x8004667e || request == 0x4004667f) {
 		if (!arg || !trap_valid_address(ctx, arg, 4))
@@ -90,8 +91,10 @@ void host_setsockopt(TrapContext *ctx, SB, uae_u32 sd, uae_u32 level,
 {
 	sb->resultval = -1;
 	SOCKET_TYPE socket = getsock(ctx, sb, sd + 1);
-	if (socket == INVALID_SOCKET)
+	if (socket == INVALID_SOCKET) {
+		socket_error(ctx, sb, 9); /* EBADF */
 		return;
+	}
 	bsdsock_option option = socket_option(level, name);
 	if (length > MAXADDRLEN || length < option.length) {
 		socket_error(ctx, sb, 22); /* EINVAL */
@@ -127,8 +130,9 @@ uae_u32 host_getsockopt(TrapContext *ctx, SB, uae_u32 sd, uae_u32 level,
 	uae_u32 name, uae_u32 address, uae_u32 length_address)
 {
 	SOCKET_TYPE socket = getsock(ctx, sb, sd + 1);
-	if (socket == INVALID_SOCKET)
-		return -1;
+	if (socket == INVALID_SOCKET) {
+		return socket_error(ctx, sb, 9); /* EBADF */
+	}
 	if (!length_address || !trap_valid_address(ctx, length_address, 4))
 		return socket_error(ctx, sb, 14);
 	uae_u32 capacity = trap_get_long(ctx, length_address);
@@ -202,8 +206,12 @@ uae_u32 host_bind(TrapContext *ctx, SB, uae_u32 sd, uae_u32 address,
 {
 	SOCKET_TYPE socket = getsock(ctx, sb, sd + 1);
 	bsdsock_address value = {};
-	if (socket == INVALID_SOCKET || !bsdsock_read_address(ctx, sb, address, length, &value))
+	if (socket == INVALID_SOCKET) {
+		return socket_error(ctx, sb, 9); /* EBADF */
+	}
+	if (!bsdsock_read_address(ctx, sb, address, length, &value)) {
 		return -1;
+	}
 	return host_socket_address(ctx, sb, socket, &value, BSDADDR_BIND);
 }
 
@@ -211,8 +219,9 @@ static uae_u32 socket_name(TrapContext *ctx, SB, uae_u32 sd, uae_u32 address,
 	uae_u32 length_address, bsdsock_address_operation operation)
 {
 	SOCKET_TYPE socket = getsock(ctx, sb, sd + 1);
-	if (socket == INVALID_SOCKET)
-		return -1;
+	if (socket == INVALID_SOCKET) {
+		return socket_error(ctx, sb, 9); /* EBADF */
+	}
 	if (!length_address || !trap_valid_address(ctx, length_address, 4))
 		return socket_error(ctx, sb, 14);
 	uae_u32 capacity = trap_get_long(ctx, length_address);

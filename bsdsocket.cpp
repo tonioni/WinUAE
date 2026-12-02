@@ -1331,9 +1331,11 @@ static uae_u32 REGPARAM2 bsdsocklib_sendmsg (TrapContext *ctx)
 	uaecptr msg = trap_get_areg(ctx, 0);
 	uae_u32 flags = trap_get_dreg(ctx, 1);
 
-	SOCKET s = getsock (ctx, sb, sd + 1);
-	if (s == INVALID_SOCKET)
+	SOCKET s = getsock(ctx, sb, sd + 1);
+	if (s == INVALID_SOCKET) {
+		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
 		return -1;
+	}
 
 	if (!msg || !trap_valid_address(ctx, msg, 28)) {
 		bsdsocklib_seterrno(ctx, sb, 14);
@@ -1400,9 +1402,11 @@ static uae_u32 REGPARAM2 bsdsocklib_recvmsg (TrapContext *ctx)
 	uaecptr msg = trap_get_areg(ctx, 0);
 	uae_u32 flags = trap_get_dreg(ctx, 1);
 
-	SOCKET s = getsock (ctx, sb, sd + 1);
-	if (s == INVALID_SOCKET)
+	SOCKET s = getsock(ctx, sb, sd + 1);
+	if (s == INVALID_SOCKET) {
+		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
 		return -1;
+	}
 
 	uae_u32 msg_flags = 0;
 	if (!msg || !trap_valid_address(ctx, msg, 28)) {

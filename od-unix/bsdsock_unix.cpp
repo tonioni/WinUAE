@@ -1489,17 +1489,18 @@ uae_u32 host_shutdown(TrapContext *ctx, SB, uae_u32 sd, uae_u32 how)
 	write_log("shutdown(%d,%d) -> ", sd, how);
 	s = getsock(ctx, sb, sd + 1);
 
-	if (s != INVALID_SOCKET) {
-		if (shutdown (s, how)) {
-			SETERRNO;
-			write_log("failed (%d)\n", sb->sb_errno);
-		} else {
-			write_log("OK\n");
-			return 0;
-		}
+	if (s == INVALID_SOCKET) {
+		bsdsocklib_seterrno (ctx, sb, 9); /* EBADF */
+		write_log("failed (%d)\n", sb->sb_errno);
+		return -1;
 	}
-
-	return -1;
+	if (shutdown (s, how)) {
+		SETERRNO;
+		write_log("failed (%d)\n", sb->sb_errno);
+		return -1;
+	}
+	write_log("OK\n");
+	return 0;
 }
 
 int host_socket_events(TrapContext *ctx, SB, int sd, SOCKET_TYPE s, int events)

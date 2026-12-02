@@ -655,6 +655,8 @@ uae_u32 host_listen(TrapContext *ctx, SB, uae_u32 sd, uae_u32 backlog)
 			BSDTRACE((_T("failed (%d)\n"),sb->sb_errno));
 		} else
 			BSDTRACE((_T("OK\n")));
+	} else {
+		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
 	}
 	return success;
 }
@@ -672,8 +674,10 @@ void host_accept(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namelen
 {
 	sb->resultval = -1;
 	SOCKET s = getsock(ctx, sb, sd + 1);
-	if (s == INVALID_SOCKET)
+	if (s == INVALID_SOCKET) {
+		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
 		return;
+	}
 	uae_u32 capacity = 0;
 	if (name) {
 		if (!namelen || !trap_valid_address(ctx, namelen, 4)) {
@@ -898,8 +902,13 @@ void host_connect(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namele
 	sb->resultval = -1;
 	SOCKET s = getsock(ctx, sb, sd + 1);
 	bsdsock_address value;
-	if (s == INVALID_SOCKET || !bsdsock_read_address(ctx, sb, name, namelen, &value))
+	if (s == INVALID_SOCKET) {
+		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
 		return;
+	}
+	if (!bsdsock_read_address(ctx, sb, name, namelen, &value)) {
+		return;
+	}
 	sockaddr_in address = {};
 	address.sin_family = value.family == 0 ? AF_UNSPEC : AF_INET;
 	address.sin_port = htons(value.port);
@@ -1094,8 +1103,10 @@ void host_sendto (TrapContext *ctx, SB, uae_u32 sd, uae_u32 msg, uae_u8 *hmsg, u
 
 		ENDBLOCKING;
 
-	} else
+	} else {
 		sb->resultval = -1;
+		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
+	}
 
 error:
 	if (sb->resultval == -1)
@@ -1209,8 +1220,10 @@ void host_recvfrom(TrapContext *ctx, SB, uae_u32 sd, uae_u32 msg, uae_u8 *hmsg, 
 			bsdsock_write_address(ctx, sb, addr, capacity, &value);
 			trap_put_long(ctx, addrlen, 16);
 		}
-	} else
+	} else {
 		sb->resultval = -1;
+		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
+	}
 
 	if (sb->resultval == -1)
 		BSDTRACE((_T("recv failed (%d):%d\n"),sb->sb_errno,wscnt));
@@ -1234,6 +1247,8 @@ uae_u32 host_shutdown(TrapContext *ctx, SB, uae_u32 sd, uae_u32 how)
 			BSDTRACE((_T("OK\n")));
 			return 0;
 		}
+	} else {
+		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
 	}
 
 	return -1;
@@ -1636,6 +1651,8 @@ int host_CloseSocket(TrapContext *ctx, SB, int sd)
 		}
 
 		ENDBLOCKING;
+	} else {
+		bsdsocklib_seterrno(ctx, sb, 9); /* EBADF */
 	}
 
 	BSDTRACE((_T("failed (%d)\n"),sb->sb_errno));
