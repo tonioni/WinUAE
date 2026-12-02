@@ -284,6 +284,77 @@ int main(void)
         }
     }
     {
+        /* accept() and recvfrom() return the address of the peer. They
+         * refuse a bad address buffer before they take the connection or
+         * the datagram, and connect() and sendto() refuse an address that
+         * is too short to be one. The timeouts only keep a failure from
+         * blocking the test. */
+        struct sockaddr_in server, local, peer;
+        struct timeval second = { 1, 0 };
+        LONG listener = socket(AF_INET, SOCK_STREAM, 0);
+        LONG client = socket(AF_INET, SOCK_STREAM, 0);
+        LONG accepted;
+        CHECK(listener >= 0 && client >= 0);
+        memset(&server, 0, sizeof(server));
+        server.sin_family = AF_INET;
+        server.sin_addr.s_addr = htonl(0x7f000001UL);
+        CHECK(bind(listener, (struct sockaddr *)&server, 16) == 0);
+        CHECK(listen(listener, 1) == 0);
+        CHECK(setsockopt(listener, SOL_SOCKET, SO_RCVTIMEO, &second, sizeof(second)) == 0);
+        length = 16;
+        CHECK(getsockname(listener, (struct sockaddr *)&server, &length) == 0);
+        CHECK(connect(client, (struct sockaddr *)&server, 4) == -1 && socket_errno == 22);
+        CHECK(connect(client, (struct sockaddr *)&server, 16) == 0);
+        length = 16;
+        CHECK(getsockname(client, (struct sockaddr *)&local, &length) == 0);
+        CHECK(accept(listener, (struct sockaddr *)&peer, NULL) == -1 && socket_errno == 14);
+        memset(&peer, 0, sizeof(peer));
+        length = 16;
+        accepted = accept(listener, (struct sockaddr *)&peer, &length);
+        CHECK(accepted >= 0 && length == 16);
+        CHECK(peer.sin_len == 16 && peer.sin_family == AF_INET &&
+            peer.sin_port == local.sin_port && peer.sin_addr.s_addr == local.sin_addr.s_addr);
+        if (accepted >= 0) CloseSocket(accepted);
+        CloseSocket(client);
+
+        /* A socket accepted from a nonblocking listener does not block. */
+        client = socket(AF_INET, SOCK_STREAM, 0);
+        value = 1;
+        CHECK(IoctlSocket(listener, FIONBIO, (char *)&value) == 0);
+        CHECK(connect(client, (struct sockaddr *)&server, 16) == 0);
+        memset(reads, 0, sizeof(reads));
+        reads[listener / 32] |= 1UL << (listener % 32);
+        CHECK(WaitSelect(listener + 1, (fd_set *)reads, NULL, NULL, &second, NULL) == 1);
+        accepted = accept(listener, NULL, NULL);
+        CHECK(accepted >= 0);
+        CHECK(setsockopt(accepted, SOL_SOCKET, SO_RCVTIMEO, &second, sizeof(second)) == 0);
+        started = timer_ticks();
+        CHECK(recv(accepted, (UBYTE *)&byte, 1, 0) == -1 && socket_errno == 35);
+        elapsed = timer_ticks() - started;
+        CHECK(elapsed < TICKS_PER_SECOND / 2);
+        if (accepted >= 0) CloseSocket(accepted);
+        CloseSocket(client); CloseSocket(listener);
+
+        CHECK(setsockopt(sockets[8], SOL_SOCKET, SO_RCVTIMEO, &second, sizeof(second)) == 0);
+        length = 16;
+        CHECK(getsockname(sockets[8], (struct sockaddr *)&server, &length) == 0);
+        length = 16;
+        CHECK(getsockname(sockets[9], (struct sockaddr *)&local, &length) == 0);
+        CHECK(sendto(sockets[9], (UBYTE *)"r", 1, 0, (struct sockaddr *)&server, 4) == -1 && socket_errno == 22);
+        CHECK(sendto(sockets[9], (UBYTE *)"r", 1, 0, (struct sockaddr *)&server, 16) == 1);
+        CHECK(sendto(sockets[9], (UBYTE *)"s", 1, 0, (struct sockaddr *)&server, 16) == 1);
+        CHECK(recvfrom(sockets[8], (UBYTE *)&byte, 1, 0, (struct sockaddr *)&peer, NULL) == -1 && socket_errno == 14);
+        memset(buffer, 0xa5, sizeof(buffer));
+        length = 2;
+        CHECK(recvfrom(sockets[8], (UBYTE *)&byte, 1, 0, (struct sockaddr *)buffer, &length) == 1 && byte == 'r');
+        CHECK(length == 16 && buffer[0] == 16 && buffer[1] == AF_INET && buffer[2] == 0xa5);
+        memset(&peer, 0, sizeof(peer));
+        length = 16;
+        CHECK(recvfrom(sockets[8], (UBYTE *)&byte, 1, 0, (struct sockaddr *)&peer, &length) == 1 && byte == 's');
+        CHECK(length == 16 && peer.sin_len == 16 && peer.sin_family == AF_INET &&
+            peer.sin_port == local.sin_port && peer.sin_addr.s_addr == local.sin_addr.s_addr);
+    }
+    {
         struct msghdr message;
         struct iovec vectors[2];
         char output[2] = { 0, 0 };
@@ -325,6 +396,15 @@ int main(void)
         received = recv(duplicate, (UBYTE *)&byte, 1, 0);
         pending = SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C;
         CHECK(received == 1 && byte == 'q');
+        CHECK(pending);
+        /* With descriptors but none selected WaitSelect() waits like
+         * select() does, so only the break ends it. */
+        memset(reads, 0, sizeof(reads));
+        SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
+        received = WaitSelect(1, (fd_set *)reads, NULL, NULL, NULL, NULL);
+        error = socket_errno;
+        pending = SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C;
+        CHECK(received == -1 && error == 4);
         CHECK(pending);
     }
     printf("Entering empty receive with a 200ms timeout\n");
