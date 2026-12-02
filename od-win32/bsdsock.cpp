@@ -988,14 +988,13 @@ void host_sendto (TrapContext *ctx, SB, uae_u32 sd, uae_u32 msg, uae_u8 *hmsg, u
 		}
 
 		if (to) {
-			if (tolen > sizeof buf) {
-				write_log (_T("BSDSOCK: WARNING - Target address in sendto() too large (%d):%d!\n"), tolen,wscnt);
+			bsdsock_address value;
+			/* EINVAL for a length that cannot hold an address, as in connect(). */
+			if (!bsdsock_read_address(ctx, sb, to, tolen, &value)) {
+				write_log (_T("BSDSOCK: WARNING - Invalid target address in sendto() (%d):%d!\n"), tolen,wscnt);
 				sb->resultval = -1;
-				bsdsocklib_seterrno(ctx, sb, 22); // EINVAL
 				goto error;
 			} else {
-				if (!addr_valid (_T("host_sendto2"), to, tolen))
-					return;
 				memcpy(buf, get_real_address (to), tolen);
 				// some Amiga software sets this field to bogus values
 				sa = (SOCKADDR_IN*)buf;
