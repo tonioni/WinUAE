@@ -13,10 +13,16 @@
 struct Library *SocketBase;
 static LONG socket_errno;
 static int failures;
-#define CHECK(test) do { \
+#define REPORT(test, text) do { \
     int ok = !!(test); \
-    printf("%s: %s (errno %ld)\n", ok ? "ok" : "FAIL", #test, socket_errno); \
+    printf("%s: %s (errno %ld)\n", ok ? "ok" : "FAIL", text, socket_errno); \
     if (!ok) failures++; \
+} while (0)
+#define CHECK(test) REPORT(test, #test)
+/* Clear errno first, so that a call which leaves it alone cannot pass. */
+#define CHECK_EBADF(call) do { \
+    socket_errno = 0; \
+    REPORT((call) == -1 && socket_errno == 9, #call " fails with EBADF"); \
 } while (0)
 
 static ULONG timer_ticks(void)
@@ -83,6 +89,18 @@ int main(void)
             CloseSocket(raw);
         } else {
             printf("SKIP: host denies raw ICMP sockets\n");
+        }
+    }
+    {
+        /* The port is a number in network order, as it is in the result. */
+        struct servent *service = getservbyname((STRPTR)"ftp", (STRPTR)"tcp");
+        if (service) {
+            LONG port = service->s_port;
+            CHECK(port == 21);
+            service = getservbyport(port, (STRPTR)"tcp");
+            CHECK(service && service->s_port == port && !strcmp((char *)service->s_name, "ftp"));
+        } else {
+            printf("SKIP: host has no ftp service entry\n");
         }
     }
     CHECK(SocketBaseTags(SBTM_SETREF(SBTC_DTABLESIZE), (ULONG)&size, TAG_DONE) == 0);
@@ -167,6 +185,30 @@ int main(void)
     CHECK(elapsed >= TICKS_PER_SECOND / 10 && elapsed < 3 * TICKS_PER_SECOND);
     CloseSocket(value);
     {
+        /* Every call on a closed descriptor fails with EBADF. */
+        LONG closed = value;
+        struct msghdr message;
+        memset(&message, 0, sizeof(message));
+        CHECK_EBADF(send(closed, (UBYTE *)"x", 1, 0));
+        CHECK_EBADF(recv(closed, (UBYTE *)&byte, 1, 0));
+        CHECK_EBADF(sendmsg(closed, &message, 0));
+        CHECK_EBADF(recvmsg(closed, &message, 0));
+        CHECK_EBADF(connect(closed, (struct sockaddr *)&address, 16));
+        CHECK_EBADF(bind(closed, (struct sockaddr *)&address, 16));
+        CHECK_EBADF(listen(closed, 1));
+        CHECK_EBADF(accept(closed, NULL, NULL));
+        CHECK_EBADF(shutdown(closed, 2));
+        length = 16;
+        CHECK_EBADF(getsockname(closed, (struct sockaddr *)buffer, &length));
+        length = 16;
+        CHECK_EBADF(getpeername(closed, (struct sockaddr *)buffer, &length));
+        length = 4;
+        CHECK_EBADF(getsockopt(closed, SOL_SOCKET, SO_TYPE, buffer, &length));
+        CHECK_EBADF(setsockopt(closed, SOL_SOCKET, SO_REUSEADDR, &mask, 4));
+        CHECK_EBADF(IoctlSocket(closed, FIONBIO, (char *)&mask));
+        CHECK_EBADF(CloseSocket(closed));
+    }
+    {
         LONG signal = AllocSignal(-1), eventfd;
         ULONG received = 0, events = 0;
         struct timeval wait = { 1, 0 };
@@ -224,7 +266,9 @@ int main(void)
                 CHECK(setsockopt(client, SOL_SOCKET, SO_EVENTMASK, &mask, 4) == 0);
                 SetSignal(0, 1UL << signal);
                 CHECK(connect(client, (struct sockaddr *)&endpoint, 16) == -1);
-                wait.tv_secs = 1; wait.tv_micro = 0;
+                /* Winsock tries a refused connect again by itself and only
+                 * reports the failure after about two seconds. */
+                wait.tv_secs = 6; wait.tv_micro = 0;
                 received = 1UL << signal;
                 CHECK(WaitSelect(0, NULL, NULL, NULL, &wait, &received) == 0 && received);
                 length = 4; pending = 0;
@@ -256,6 +300,32 @@ int main(void)
         CHECK(recvmsg(duplicate, &message, 0) == 2);
         CHECK(output[0] == 'a' && output[1] == 'b');
         CHECK(message.msg_namelen == 16 && buffer[1] == 0xa5);
+    }
+    {
+        /* A pending break interrupts a receive that has nothing to read.
+         * Nothing is printed while the break is set, as the C library may
+         * act on it. */
+        LONG received, error;
+        ULONG pending;
+        SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
+        received = recv(duplicate, (UBYTE *)&byte, 1, 0);
+        error = socket_errno;
+        pending = SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C;
+        CHECK(received == -1 && error == 4);
+        CHECK(pending);
+        /* It must not discard data that has already arrived, nor interrupt
+         * the call after that one. */
+        CHECK(sendto(sockets[0], (UBYTE *)"q", 1, 0, (struct sockaddr *)&address, 16) == 1);
+        memset(reads, 0, sizeof(reads));
+        reads[duplicate / 32] |= 1UL << (duplicate % 32);
+        timeout.tv_secs = 1; timeout.tv_micro = 0;
+        CHECK(WaitSelect(duplicate + 1, (fd_set *)reads, NULL, NULL, &timeout, NULL) == 1);
+        byte = 0;
+        SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
+        received = recv(duplicate, (UBYTE *)&byte, 1, 0);
+        pending = SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C;
+        CHECK(received == 1 && byte == 'q');
+        CHECK(pending);
     }
     printf("Entering empty receive with a 200ms timeout\n");
     started = timer_ticks();
