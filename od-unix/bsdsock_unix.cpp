@@ -1703,7 +1703,12 @@ int host_CloseSocket(TrapContext *ctx, SB, int sd)
 	bsdsock_forget_socket_error(s);
 	forget_socket_metadata(s);
 	retval = close_socket (s);
-	SETERRNO;
+	/* The host's errno is stale unless close() failed. */
+	if (retval < 0) {
+		SETERRNO;
+	} else {
+		bsdsocklib_seterrno (ctx, sb, 0);
+	}
 	releasesock (ctx, sb, sd + 1);
 	return retval;
 }
