@@ -147,17 +147,22 @@ static void forget_socket_metadata(SOCKET_TYPE socket)
 #define write_pipe(fd, buf, len) write(fd, buf, len)
 #define read_pipe(fd, buf, len) read(fd, buf, len)
 
+void clearsockabort (SB);
+
 static void unix_wait_signal(TrapContext *ctx, SB)
 {
 	waitsig(ctx, sb);
 	/* A guest signal may arrive before the worker has finished writing its
 	 * result. Do not let the guest reuse its buffers until completion. */
 	uae_sem_wait(&sb->host->completion);
-	cancelsig(ctx, sb);
+	/* A worker that was interrupted reports that itself. One that finished
+	 * first keeps its result: the data it received or sent, or the socket it
+	 * accepted, must reach the guest. It never read the abort request then,
+	 * so drop it before it interrupts the next call. */
 	if (sb->eintr) {
-		sb->resultval = -1;
-		bsdsocklib_seterrno(ctx, sb, 4);
+		clearsockabort(sb);
 	}
+	cancelsig(ctx, sb);
 }
 
 #define WAITSIGNAL unix_wait_signal(ctx, sb)
@@ -183,7 +188,6 @@ uae_u32 bsdthr_SendRecvAcceptConnect (uae_u32 (*tryfunc)(SB), SB);
 uae_u32 bsdthr_Send_2 (SB);
 uae_u32 bsdthr_Connect_2 (SB);
 uae_u32 bsdthr_Wait (SB);
-void clearsockabort (SB);
 
 
 /**
@@ -1934,6 +1938,7 @@ void host_gethostbynameaddr (TrapContext *ctx, SB, uae_u32 name, uae_u32 namelen
 	unix_hostent_copy hostent;
 	if (sb->eintr) {
 		take_hostent(sb, &hostent);
+		bsdsocklib_seterrno(ctx, sb, 4); /* EINTR */
 		bsdsocklib_setherrno(ctx, sb, 2); /* TRY_AGAIN */
 	} else if (take_hostent(sb, &hostent)) {
 		copyHostent(ctx, &hostent, sb);
