@@ -841,6 +841,7 @@ export WINUAE_SMOKE_LOG=/tmp/winuae_unix_smoke.log
 - Click inside the window to grab mouse input.
 - Press `Esc` while grabbed to release the mouse.
 - Press `Ctrl+G` or `Cmd+G` to release the mouse.
+- With "Mouse untrap mode" set to `Middle button` or `Both` (the default is `Middle button`), the middle mouse button releases the mouse and is not passed on to the Amiga. Set it to `None` or `Magic mouse` to use the middle button in the Amiga.
 - Press `Ctrl+Q` or `Cmd+Q` to quit.
 - SDL3 gamepads use the standard SDL layout: left stick and D-pad map to joystick directions, South/East/West/North map to the first four buttons, and CD32 mode follows the Windows default button order where possible.
 - Non-gamepad SDL joysticks expose their native axes, hats, and buttons; hats also map to joystick directions by default.
