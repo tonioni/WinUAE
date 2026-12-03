@@ -97,6 +97,7 @@ struct bsdsock_host_data {
     uae_sem_t sem;		/* semaphore to notify the socket thread of work */
     uae_thread_id thread;	/* socket thread */
     int  sockabort[2];		/* pipe used to tell the thread to abort a select */
+    volatile uae_atomic finished;	/* set by the thread before it signals */
     int action;
     int s;			/* for accept */
     uae_u32 name;		/* For gethostbyname */
@@ -147,17 +148,28 @@ static void forget_socket_metadata(SOCKET_TYPE socket)
 #define write_pipe(fd, buf, len) write(fd, buf, len)
 #define read_pipe(fd, buf, len) read(fd, buf, len)
 
+void clearsockabort (SB);
+
 static void unix_wait_signal(TrapContext *ctx, SB)
 {
-	waitsig(ctx, sb);
-	/* A guest signal may arrive before the worker has finished writing its
-	 * result. Do not let the guest reuse its buffers until completion. */
+	/* The signal says little by itself. When a break ends this wait, the
+	 * worker's signal can still be on its way and then arrives during a later
+	 * call. Wait again unless the worker says that it has finished: blocking
+	 * on the semaphore instead would stop the emulation until it has. */
+	do {
+		waitsig(ctx, sb);
+	} while (!sb->eintr && !sb->host->finished);
+	/* Do not let the guest reuse its buffers until completion. */
 	uae_sem_wait(&sb->host->completion);
-	cancelsig(ctx, sb);
+	atomic_and(&sb->host->finished, 0);
+	/* A worker that was interrupted reports that itself. One that finished
+	 * first keeps its result: the data it received or sent, or the socket it
+	 * accepted, must reach the guest. It never read the abort request then,
+	 * so drop it before it interrupts the next call. */
 	if (sb->eintr) {
-		sb->resultval = -1;
-		bsdsocklib_seterrno(ctx, sb, 4);
+		clearsockabort(sb);
 	}
+	cancelsig(ctx, sb);
 }
 
 #define WAITSIGNAL unix_wait_signal(ctx, sb)
@@ -183,7 +195,6 @@ uae_u32 bsdthr_SendRecvAcceptConnect (uae_u32 (*tryfunc)(SB), SB);
 uae_u32 bsdthr_Send_2 (SB);
 uae_u32 bsdthr_Connect_2 (SB);
 uae_u32 bsdthr_Wait (SB);
-void clearsockabort (SB);
 
 
 /**
@@ -1096,6 +1107,7 @@ static void bsdlib_threadfunc(void* arg)
 			break;
 		}
 		}
+		atomic_or(&sb->host->finished, 1);
 		SETSIGNAL;
 		uae_sem_post(&sb->host->completion);
 	}
@@ -1485,17 +1497,18 @@ uae_u32 host_shutdown(TrapContext *ctx, SB, uae_u32 sd, uae_u32 how)
 	write_log("shutdown(%d,%d) -> ", sd, how);
 	s = getsock(ctx, sb, sd + 1);
 
-	if (s != INVALID_SOCKET) {
-		if (shutdown (s, how)) {
-			SETERRNO;
-			write_log("failed (%d)\n", sb->sb_errno);
-		} else {
-			write_log("OK\n");
-			return 0;
-		}
+	if (s == INVALID_SOCKET) {
+		bsdsocklib_seterrno (ctx, sb, 9); /* EBADF */
+		write_log("failed (%d)\n", sb->sb_errno);
+		return -1;
 	}
-
-	return -1;
+	if (shutdown (s, how)) {
+		SETERRNO;
+		write_log("failed (%d)\n", sb->sb_errno);
+		return -1;
+	}
+	write_log("OK\n");
+	return 0;
 }
 
 int host_socket_events(TrapContext *ctx, SB, int sd, SOCKET_TYPE s, int events)
@@ -1698,7 +1711,12 @@ int host_CloseSocket(TrapContext *ctx, SB, int sd)
 	bsdsock_forget_socket_error(s);
 	forget_socket_metadata(s);
 	retval = close_socket (s);
-	SETERRNO;
+	/* The host's errno is stale unless close() failed. */
+	if (retval < 0) {
+		SETERRNO;
+	} else {
+		bsdsocklib_seterrno (ctx, sb, 0);
+	}
 	releasesock (ctx, sb, sd + 1);
 	return retval;
 }
@@ -1934,6 +1952,7 @@ void host_gethostbynameaddr (TrapContext *ctx, SB, uae_u32 name, uae_u32 namelen
 	unix_hostent_copy hostent;
 	if (sb->eintr) {
 		take_hostent(sb, &hostent);
+		bsdsocklib_seterrno(ctx, sb, 4); /* EINTR */
 		bsdsocklib_setherrno(ctx, sb, 2); /* TRY_AGAIN */
 	} else if (take_hostent(sb, &hostent)) {
 		copyHostent(ctx, &hostent, sb);
