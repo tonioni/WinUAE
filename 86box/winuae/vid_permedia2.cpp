@@ -90,6 +90,7 @@ static __inline uint32_t do_byteswap_32(uint32_t v)
 #define REG_FBHARDWRITEMASK     0x0ac0
 #define REG_FBBLOCKCOLOR        0x0ac8
 #define REG_FBREADPIXEL         0x0ad0
+#define REG_FBWRITECONFIG       0x0ae8
 #define REG_FILTERMODE          0x0c00
 #define REG_SYNC                0x0c40
 #define REG_FBSOURCEBASE        0x0d80
@@ -157,6 +158,7 @@ typedef struct permedia2_t
 	int gp_pitch;
 	int gp_bpp;
 	int gp_bytesperline;
+	int gp_srcbytesperline;
 	int gp_type;
 	bool gp_astipple, gp_fogena, gp_fastfill;
 	bool gp_synconbitmask, gp_reusebitmask, gp_colordda;
@@ -1113,7 +1115,7 @@ static void do_blit_rect(permedia2_t *permedia2)
 			int y = FTOINT(permedia2->gp_y);
 			if (!permedia2->gp_scissor_user || (y >= permedia2->gp_scissor_min_y && y < permedia2->gp_scissor_max_y)) {
 				uint32_t dp = permedia2->gp_dst + y * permedia2->gp_bytesperline;
-				uint32_t sp = permedia2->gp_src + y * permedia2->gp_bytesperline;
+				uint32_t sp = permedia2->gp_src + y * permedia2->gp_srcbytesperline;
 				while (permedia2->gp_x >= permedia2->gp_x1 && permedia2->gp_x < permedia2->gp_x2) {
 					int x = FTOINT(permedia2->gp_x);
 					uint32_t ddp = dp + x * permedia2->gp_bpp;
@@ -1246,7 +1248,7 @@ static void do_blit_line(permedia2_t *permedia2)
 		int y = FTOINT(permedia2->gp_y1);
 
 		uint32_t d = permedia2->gp_dst + y * permedia2->gp_bytesperline + x * permedia2->gp_bpp;
-		uint32_t s = permedia2->gp_src + y * permedia2->gp_bytesperline + x * permedia2->gp_bpp;
+		uint32_t s = permedia2->gp_src + y * permedia2->gp_srcbytesperline + x * permedia2->gp_bpp;
 
 		if (!permedia2->gp_scissor_user || (y >= permedia2->gp_scissor_min_y && y < permedia2->gp_scissor_max_y)) {
 			uint32_t c = permedia2->gp_color, cd = permedia2->gp_color;
@@ -1425,9 +1427,12 @@ static void permedia2_blit(permedia2_t *permedia2)
 	}
 
 	permedia2->gp_dst = (permedia2->gp_regs[REG_FBWINDOWBASE >> 3] + gp_pixeloffset) * permedia2->gp_bpp;
-	permedia2->gp_src = (permedia2->gp_regs[REG_FBSOURCEBASE >> 3] + gp_pixeloffset + gp_srcoffset - gp_packedlimitrel) * permedia2->gp_bpp;
+	/* FBSourceDelta already includes FBSourceBase - FBWindowBase. */
+	permedia2->gp_src = (permedia2->gp_regs[REG_FBWINDOWBASE >> 3] + gp_pixeloffset + gp_srcoffset - gp_packedlimitrel) * permedia2->gp_bpp;
 
-	permedia2->gp_bytesperline = permedia2->gp_pitch * permedia2->gp_bpp;
+	permedia2->gp_srcbytesperline = permedia2->gp_pitch * permedia2->gp_bpp;
+	/* FBReadMode is copied into FBWriteConfig; a later write overrides the pitch. */
+	permedia2->gp_bytesperline = unpackwidth(permedia2->gp_regs[REG_FBWRITECONFIG >> 3], 0) * permedia2->gp_bpp;
 	permedia2->gp_color = permedia2->gp_colordda ? permedia2->gp_regs[REG_CONSTANTCOLOR >> 3] : permedia2->gp_regs[REG_FBSOURCEDATA >> 3];
 
 	if (permedia2->gp_type == 0) {
@@ -1642,6 +1647,7 @@ static void permedia2_mmio_write_l(uint32_t addr, uint32_t val, void *p)
 
 		} else if (reg == REG_FBREADMODE) {
 			int readmode = val;
+			permedia2->gp_regs[REG_FBWRITECONFIG >> 3] = val;
 			permedia2->gp_pitch = unpackwidth(readmode, 0);
 		} else if (reg == REG_BITMASKPATTERN) {
 			permedia2->gp_bitmaskpattern = val;
@@ -1732,6 +1738,13 @@ static void permedia2_mmio_write_l(uint32_t addr, uint32_t val, void *p)
 	} else if (reg >= 0x3000 && reg < 0x4000) {
 		int vcreg = reg & 0xff;
 		permedia2->vc_regs[vcreg / 4] = val;
+		switch (vcreg)
+		{
+			case 0x78:
+			/* FifoControl: thresholds are RW; Underflow is W1C (HW 3.4.15). */
+			val = (val & 0x1f1f) | (permedia2->vc_regs[vcreg / 4] & (~val & 0x10000));
+			break;
+		}
 		svga_recalctimings(&permedia2->svga);
 	} else if (reg < 0x2000) {
 		switch(reg)
