@@ -1737,7 +1737,6 @@ static void permedia2_mmio_write_l(uint32_t addr, uint32_t val, void *p)
 		permedia2_ramdac_write(reg & 0xff, val, p);
 	} else if (reg >= 0x3000 && reg < 0x4000) {
 		int vcreg = reg & 0xff;
-		permedia2->vc_regs[vcreg / 4] = val;
 		switch (vcreg)
 		{
 			case 0x78:
@@ -1745,6 +1744,7 @@ static void permedia2_mmio_write_l(uint32_t addr, uint32_t val, void *p)
 			val = (val & 0x1f1f) | (permedia2->vc_regs[vcreg / 4] & (~val & 0x10000));
 			break;
 		}
+		permedia2->vc_regs[vcreg / 4] = val;
 		svga_recalctimings(&permedia2->svga);
 	} else if (reg < 0x2000) {
 		switch(reg)
