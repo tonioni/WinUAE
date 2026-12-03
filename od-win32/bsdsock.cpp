@@ -679,16 +679,8 @@ void host_accept(TrapContext *ctx, SB, uae_u32 sd, uae_u32 name, uae_u32 namelen
 		return;
 	}
 	uae_u32 capacity = 0;
-	if (name) {
-		if (!namelen || !trap_valid_address(ctx, namelen, 4)) {
-			bsdsocklib_seterrno(ctx, sb, 14);
-			return;
-		}
-		capacity = trap_get_long(ctx, namelen);
-		if ((uae_s32)capacity < 0 || !trap_valid_address(ctx, name, capacity < 16 ? capacity : 16)) {
-			bsdsocklib_seterrno(ctx, sb, 14);
-			return;
-		}
+	if (!bsdsock_address_buffer(ctx, sb, name, namelen, &capacity)) {
+		return;
 	}
 	bsdsock_deadline deadline(socket_timeout(s, true));
 	sockaddr_in address = {};
@@ -996,14 +988,13 @@ void host_sendto (TrapContext *ctx, SB, uae_u32 sd, uae_u32 msg, uae_u8 *hmsg, u
 		}
 
 		if (to) {
-			if (tolen > sizeof buf) {
-				write_log (_T("BSDSOCK: WARNING - Target address in sendto() too large (%d):%d!\n"), tolen,wscnt);
+			bsdsock_address value;
+			/* EINVAL for a length that cannot hold an address, as in connect(). */
+			if (!bsdsock_read_address(ctx, sb, to, tolen, &value)) {
+				write_log (_T("BSDSOCK: WARNING - Invalid target address in sendto() (%d):%d!\n"), tolen,wscnt);
 				sb->resultval = -1;
-				bsdsocklib_seterrno(ctx, sb, 22); // EINVAL
 				goto error;
 			} else {
-				if (!addr_valid (_T("host_sendto2"), to, tolen))
-					return;
 				memcpy(buf, get_real_address (to), tolen);
 				// some Amiga software sets this field to bogus values
 				sa = (SOCKADDR_IN*)buf;
@@ -1147,11 +1138,10 @@ void host_recvfrom(TrapContext *ctx, SB, uae_u32 sd, uae_u32 msg, uae_u8 *hmsg, 
 		}
 
 		if (addr) {
-			if (!addr_valid (_T("host_recvfrom1"), addrlen, 4))
+			if (!bsdsock_address_buffer(ctx, sb, addr, addrlen, &capacity)) {
+				sb->resultval = -1;
 				return;
-			capacity = trap_get_long(ctx, addrlen);
-			if (!addr_valid (_T("host_recvfrom2"), addr, capacity < 16 ? capacity : 16))
-				return;
+			}
 			rp_addr = (struct sockaddr *)&native_address;
 		}
 

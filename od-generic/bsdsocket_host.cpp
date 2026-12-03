@@ -201,6 +201,24 @@ bool bsdsock_write_address(TrapContext *ctx, SB, uaecptr address,
 	return true;
 }
 
+bool bsdsock_address_buffer(TrapContext *ctx, SB, uaecptr address,
+	uaecptr length_address, uae_u32 *capacity)
+{
+	*capacity = 0;
+	if (!address) {
+		return true;
+	}
+	if (length_address && trap_valid_address(ctx, length_address, 4)) {
+		*capacity = trap_get_long(ctx, length_address);
+		unsigned int length = (std::min)(*capacity, 16U);
+		if ((uae_s32)*capacity >= 0 && (!length || trap_valid_address(ctx, address, length))) {
+			return true;
+		}
+	}
+	socket_error(ctx, sb, 14); /* EFAULT */
+	return false;
+}
+
 uae_u32 host_bind(TrapContext *ctx, SB, uae_u32 sd, uae_u32 address,
 	uae_u32 length)
 {
