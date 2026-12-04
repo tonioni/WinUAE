@@ -297,9 +297,11 @@ static int mcfilter (const uae_u8 *data)
 // reaches the RAM: the chip completes the cycle (no MERR) but owns no
 // descriptor and nothing is sent or received. Model that as reads of 0
 // and dropped writes.
+// Above may not be right. Disabled for now.
 static bool chip_ram_ok(uae_u32 offset)
 {
-	return AM79C960 || (offset & RAM_OFFSET);
+	//return AM79C960 || (offset & RAM_OFFSET);
+	return true;
 }
 static uae_u16 get_ram_word_volatile(uae_u32 offset)
 {
@@ -335,8 +337,9 @@ static void put_ram_word(uae_u32 offset, uae_u16 v)
 // swapped on the wire. Descriptors and init block are never swapped.
 static int data_byteswap(void)
 {
-	if (AM79C960)
-		return abyteswap;
+	// disabled because ethernet.device breaks and there is no configuration if it should work or not.
+	//if (AM79C960)
+		return 0;
 	return abyteswap ^ (dbyteswap ? 0 : 1);
 }
 
@@ -517,6 +520,7 @@ static void gotfunc2(void *devv, const uae_u8 *databuf, int len)
 		for (i = 0; i < size && insize < len; i++, insize++) {
 			put_ram_byte((addr + i) ^ swap, data[insize]);
 		}
+
 		if (insize >= len) {
 			rmd1 |= RX_ENP;
 			rmd3 = len;
@@ -737,10 +741,12 @@ static void do_transmit (void)
 			size = 65536 - tmd2;
 			if (size > MAX_PACKET_SIZE)
 				size = MAX_PACKET_SIZE;
+
 			int swap = data_byteswap();
 			for (i = 0; i < size; i++) {
 				transmitbuffer[outsize++] = get_ram_byte((addr + i) ^ swap);
 			}
+
 			if (size < 60 && (csr[4] & 0x0800)) { // APAD_XMT
 				while (size < 60) {
 					size++;
@@ -833,10 +839,8 @@ static void a2065_hsync_handler(void)
 
 static void chip_init_mask(void)
 {
-	if (AM79C960) {
-		am_rdr_rdra &= RAM_MASK;
-		am_tdr_tdra &= RAM_MASK;
-	}
+	am_rdr_rdra &= RAM_MASK;
+	am_tdr_tdra &= RAM_MASK;
 	tdr_offset = rdr_offset = 0;
 }
 
@@ -868,7 +872,7 @@ static void chip_init2(void)
 static void chip_init (void)
 {
 	uae_u32 iaddr = ((csr[2] & 0xff) << 16) | csr[1];
-	uae_u32 off = iaddr;
+	uae_u32 off = iaddr & RAM_MASK;
 
 	write_log (_T("7990: Initialization block2:\n"));
 	for (int i = 0; i < 24; i++)
