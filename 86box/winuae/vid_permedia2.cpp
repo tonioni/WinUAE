@@ -215,20 +215,9 @@ typedef struct permedia2_t
 
 static void permedia2_updatemapping(permedia2_t *permedia2);
 
-static int permedia2_vsync_enabled(permedia2_t *permedia2)
-{
-	if (permedia2->intena & 0x10) {
-		return 1;
-	}
-	return 0;
-}
-
 static void permedia2_update_irqs(permedia2_t *permedia2)
 {
-	if (permedia2->vblank_irq > 0 && permedia2_vsync_enabled(permedia2)) {
-		permedia2->intreq |= 0x10;
-		pci_set_irq(permedia2->pci_slot, PCI_INTA, &permedia2->irq_state);
-	} else if (permedia2->intreq & permedia2->intena & 0x02) {
+	if (permedia2->intreq & permedia2->intena & 0x12) {
 		pci_set_irq(permedia2->pci_slot, PCI_INTA, &permedia2->irq_state);
 	} else {
 		pci_clear_irq(permedia2->pci_slot, PCI_INTA, &permedia2->irq_state);
@@ -248,6 +237,7 @@ static void permedia2_vblank_start(svga_t *svga)
 	permedia2_t *permedia2 = (permedia2_t *)svga->priv;
 	if (permedia2->vblank_irq >= 0) {
 		permedia2->vblank_irq = 1;
+		permedia2->intreq |= 0x10;
 		permedia2_update_irqs(permedia2);
 	}
 }
@@ -1748,6 +1738,7 @@ static void permedia2_mmio_write_l(uint32_t addr, uint32_t val, void *p)
 		{
 			case 0x08:
 				permedia2->intena = val;
+				permedia2_update_irqs(permedia2);
 				break;
 			case 0x10:
 				if (val & 0x10) {
