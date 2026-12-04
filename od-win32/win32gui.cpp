@@ -23129,9 +23129,9 @@ int dragdrop (HWND hDlg, HDROP hd, struct uae_prefs *prefs, int	currentpage)
 				if (full_property_sheet) {
 					inputdevice_updateconfig (NULL, &workprefs);
 					if (workprefs.start_gui) {
-						ret = 1;
-					} else {
 						ret = -1;
+					} else {
+						ret = 1;
 					}
 				} else {
 					uae_restart(&workprefs, workprefs.start_gui, file);
