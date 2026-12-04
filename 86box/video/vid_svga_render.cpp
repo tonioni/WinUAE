@@ -1964,24 +1964,30 @@ svga_render_24bpp_lowres(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
+    // Quick hack to fix horizontal scrolling.
+    int offset = 0;
+    while ((svga->memaddr + offset) % 3) {
+        offset++;
+    }
+
     if (svga->force_old_addr) {
         if ((svga->displine + svga->y_add) < 0)
             return;
 
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
+        if (svga->changedvram[(svga->memaddr + offset) >> 12] || svga->changedvram[((svga->memaddr + offset) >> 12) + 1] || svga->fullchange) {
             if (svga->firstline_draw == 2000)
                 svga->firstline_draw = svga->displine;
             svga->lastline_draw = svga->displine;
 
             for (x = 0; x <= (svga->hdisp + svga->scrollcache); x++) {
-                fg = svga->vram[svga->memaddr] | (svga->vram[svga->memaddr + 1] << 8) | (svga->vram[svga->memaddr + 2] << 16);
+                fg = svga->vram[svga->memaddr + offset] | (svga->vram[svga->memaddr + 1 + offset] << 8) | (svga->vram[svga->memaddr + 2 + offset] << 16);
                 svga->memaddr += 3;
                 svga->memaddr &= svga->vram_display_mask;
                 svga->monitor->target_buffer->line[svga->displine + svga->y_add][(x << 1) + svga->x_add] = svga->monitor->target_buffer->line[svga->displine + svga->y_add][(x << 1) + 1 + svga->x_add] = lookup_lut(fg);
             }
         }
     } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
+        changed_addr = svga->remap_func(svga, svga->memaddr + offset);
 
         if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
             p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
@@ -1992,9 +1998,9 @@ svga_render_24bpp_lowres(svga_t *svga)
 
             if (!svga->remap_required) {
                 for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    dat0 = *(uint32_t *) (&svga->vram[svga->memaddr & svga->vram_display_mask]);
-                    dat1 = *(uint32_t *) (&svga->vram[(svga->memaddr + 4) & svga->vram_display_mask]);
-                    dat2 = *(uint32_t *) (&svga->vram[(svga->memaddr + 8) & svga->vram_display_mask]);
+                    dat0 = *(uint32_t *) (&svga->vram[(svga->memaddr + offset) & svga->vram_display_mask]);
+                    dat1 = *(uint32_t *) (&svga->vram[(svga->memaddr + 4 + offset) & svga->vram_display_mask]);
+                    dat2 = *(uint32_t *) (&svga->vram[(svga->memaddr + 8 + offset) & svga->vram_display_mask]);
 
                     p[0] = p[1] = lookup_lut(dat0 & 0xffffff);
                     p[2] = p[3] = lookup_lut((dat0 >> 24) | ((dat1 & 0xffff) << 8));
@@ -2006,11 +2012,11 @@ svga_render_24bpp_lowres(svga_t *svga)
                 }
             } else {
                 for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    addr = svga->remap_func(svga, svga->memaddr);
+                    addr = svga->remap_func(svga, svga->memaddr + offset);
                     dat0 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                    addr = svga->remap_func(svga, svga->memaddr + 4);
+                    addr = svga->remap_func(svga, svga->memaddr + 4 + offset);
                     dat1 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
-                    addr = svga->remap_func(svga, svga->memaddr + 8);
+                    addr = svga->remap_func(svga, svga->memaddr + 8 + offset);
                     dat2 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
 
                     p[0] = p[1] = lookup_lut(dat0 & 0xffffff);
@@ -2044,8 +2050,14 @@ svga_render_24bpp_highres(svga_t *svga)
         (svga->monitor->target_buffer->line[svga->displine + svga->y_add] == NULL))
         return;
 
+    // Quick hack to fix horizontal scrolling.
+    int offset = 0;
+    while ((svga->memaddr + offset) % 3) {
+        offset++;
+    }
+
     if (svga->force_old_addr) {
-        if (svga->changedvram[svga->memaddr >> 12] || svga->changedvram[(svga->memaddr >> 12) + 1] || svga->fullchange) {
+        if (svga->changedvram[(svga->memaddr + offset) >> 12] || svga->changedvram[((svga->memaddr + offset) >> 12) + 1] || svga->fullchange) {
             p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
 
             if (svga->firstline_draw == 2000)
@@ -2053,16 +2065,16 @@ svga_render_24bpp_highres(svga_t *svga)
             svga->lastline_draw = svga->displine;
 
             for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                dat  = *(uint32_t *) (&svga->vram[svga->memaddr & svga->vram_display_mask]);
+                dat  = *(uint32_t *) (&svga->vram[(svga->memaddr + offset) & svga->vram_display_mask]);
                 p[x] = lookup_lut(dat & 0xffffff);
 
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + 3) & svga->vram_display_mask]);
+                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + 3 + offset) & svga->vram_display_mask]);
                 p[x + 1] = lookup_lut(dat & 0xffffff);
 
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + 6) & svga->vram_display_mask]);
+                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + 6 + offset) & svga->vram_display_mask]);
                 p[x + 2] = lookup_lut(dat & 0xffffff);
 
-                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + 9) & svga->vram_display_mask]);
+                dat      = *(uint32_t *) (&svga->vram[(svga->memaddr + 9 + offset) & svga->vram_display_mask]);
                 p[x + 3] = lookup_lut(dat & 0xffffff);
 
                 svga->memaddr += 12;
@@ -2070,7 +2082,7 @@ svga_render_24bpp_highres(svga_t *svga)
             svga->memaddr &= svga->vram_display_mask;
         }
     } else {
-        changed_addr = svga->remap_func(svga, svga->memaddr);
+        changed_addr = svga->remap_func(svga, svga->memaddr + offset);
 
         if (svga->changedvram[changed_addr >> 12] || svga->changedvram[(changed_addr >> 12) + 1] || svga->fullchange) {
             p = &svga->monitor->target_buffer->line[svga->displine + svga->y_add][svga->x_add];
@@ -2081,9 +2093,9 @@ svga_render_24bpp_highres(svga_t *svga)
 
             if (!svga->remap_required) {
                 for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    dat0 = *(uint32_t *) (&svga->vram[svga->memaddr & svga->vram_display_mask]);
-                    dat1 = *(uint32_t *) (&svga->vram[(svga->memaddr + 4) & svga->vram_display_mask]);
-                    dat2 = *(uint32_t *) (&svga->vram[(svga->memaddr + 8) & svga->vram_display_mask]);
+                    dat0 = *(uint32_t *) (&svga->vram[(svga->memaddr + offset) & svga->vram_display_mask]);
+                    dat1 = *(uint32_t *) (&svga->vram[(svga->memaddr + 4 + offset) & svga->vram_display_mask]);
+                    dat2 = *(uint32_t *) (&svga->vram[(svga->memaddr + 8 + offset) & svga->vram_display_mask]);
 
                     *p++ = lookup_lut(dat0 & 0xffffff);
                     *p++ = lookup_lut((dat0 >> 24) | ((dat1 & 0xffff) << 8));
@@ -2094,7 +2106,7 @@ svga_render_24bpp_highres(svga_t *svga)
                 }
             } else {
                 for (x = 0; x <= (svga->hdisp + svga->scrollcache); x += 4) {
-                    addr = svga->remap_func(svga, svga->memaddr);
+                    addr = svga->remap_func(svga, svga->memaddr + offset);
                     dat0 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
                     addr = svga->remap_func(svga, svga->memaddr + 4);
                     dat1 = *(uint32_t *) (&svga->vram[addr & svga->vram_display_mask]);
