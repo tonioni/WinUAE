@@ -2122,9 +2122,9 @@ gd54xx_recalctimings(svga_t *svga)
     svga->map8 = svga->pallook;
     if (svga->seqregs[0x07] & CIRRUS_SR7_BPP_SVGA) {
         if (linedbl)
-            svga->render = svga_render_8bpp_lowres;
+            svga->render = svga_render_8bpp_lowres_fb;
         else
-            svga->render = svga_render_8bpp_highres;
+            svga->render = svga_render_8bpp_highres_fb;
     } else if (svga->gdcreg[5] & 0x40)
         svga->render = svga_render_8bpp_lowres;
 
@@ -2256,9 +2256,9 @@ gd54xx_recalctimings(svga_t *svga)
                         case CIRRUS_SR7_BPP_8:
                             svga->bpp = 8;
                             if (linedbl)
-                                svga->render = svga_render_8bpp_lowres;
+                                svga->render = svga_render_8bpp_lowres_fb;
                             else {
-                                svga->render = svga_render_8bpp_highres;
+                                svga->render = svga_render_8bpp_highres_fb;
                             }
                             break;
 

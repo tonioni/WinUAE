@@ -1256,9 +1256,9 @@ svga_render_8bpp_clone_highres(svga_t *svga)
 }
 
 // TODO: Integrate more of this into the generic paletted renderer --GM
-#if 0
+#if 1
 void
-svga_render_8bpp_lowres(svga_t *svga)
+svga_render_8bpp_lowres_fb(svga_t *svga)
 {
     int       x;
     uint32_t *p;
@@ -1330,7 +1330,7 @@ svga_render_8bpp_lowres(svga_t *svga)
 }
 
 void
-svga_render_8bpp_highres(svga_t *svga)
+svga_render_8bpp_highres_fb(svga_t *svga)
 {
     int       x;
     uint32_t *p;
