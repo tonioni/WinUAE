@@ -3196,6 +3196,7 @@ static uae_u32 REGPARAM2 picasso_SetSplitPosition(TrapContext *ctx)
 
 	uae_s16 pos = trap_get_dreg(ctx, 0);
 	trap_put_word(ctx, bi + PSSO_BoardInfo_YSplit, pos);
+	vidinfo->setsplitposition_called = 1;
 	pos--;
 	if (pos != vidinfo->splitypos) {
 		vidinfo->splitypos = pos;
@@ -3213,10 +3214,14 @@ int picasso_get_splitypos(int monid)
 	if (monid != currprefs.rtgboards[0].monitor_id || !boardinfo) {
 		return -1;
 	}
-	if (!trap_valid_address(NULL, boardinfo + PSSO_BoardInfo_YSplit, 2)) {
-		return -1;
+	struct picasso_vidbuf_description *vidinfo = &picasso_vidinfo[monid];
+	if (vidinfo->setsplitposition_called) {
+		if (!trap_valid_address(NULL, boardinfo + PSSO_BoardInfo_YSplit, 2)) {
+			return -1;
+		}
+		return (uae_s16)trap_get_word(NULL, boardinfo + PSSO_BoardInfo_YSplit) - 1;
 	}
-	return (uae_s16)trap_get_word(NULL, boardinfo + PSSO_BoardInfo_YSplit) - 1;
+	return -1;
 }
 
 #ifdef CPU_64_BIT
@@ -6441,6 +6446,8 @@ static void inituaegfxfuncs(TrapContext *ctx, uaecptr start, uaecptr ABI)
 static void picasso_reset2(int monid)
 {
 	struct picasso96_state_struct *state = &picasso96_state[monid];
+	struct picasso_vidbuf_description *vidinfo = &picasso_vidinfo[monid];
+
 	if (!monid && currprefs.rtg_multithread) {
 		if (!render_pipe) {
 			InitializeCriticalSection(&render_cs);
@@ -6468,6 +6475,8 @@ static void picasso_reset2(int monid)
 		resetpalette(state);
 		state->dualclut = false;
 		state->advDragging = false;
+		vidinfo->setsplitposition_called = 0;
+		vidinfo->set_panning_called = 0;
 		InitPicasso96(monid);
 	}
 
@@ -6741,6 +6750,7 @@ uae_u8 *restore_p96 (uae_u8 *src)
 	set_gc_called = !!(flags & 2);
 	vidinfo->set_panning_called = !!(flags & 4);
 	interrupt_enabled = !!(flags & 32);
+	vidinfo->setsplitposition_called = (flags & 256) != 0;
 	changed_prefs.rtgboards[0].rtgmem_size = restore_u32 ();
 	state->Address = restore_u32 ();
 	state->RGBFormat = (RGBFTYPE)restore_u32 ();
@@ -6820,7 +6830,8 @@ uae_u8 *save_p96 (size_t *len, uae_u8 *dstptr)
 		dstbak = dst = xmalloc (uae_u8, 2 * 3 * 256 + 1000);
 	save_u32 (2);
 	save_u32 ((ad->picasso_on ? 1 : 0) | (set_gc_called ? 2 : 0) | (vidinfo->set_panning_called ? 4 : 0) |
-		(hwsprite ? 8 : 0) | (cursorvisible ? 16 : 0) | (interrupt_enabled ? 32 : 0) | 64 | 128);
+		(hwsprite ? 8 : 0) | (cursorvisible ? 16 : 0) | (interrupt_enabled ? 32 : 0) | 64 | 128 |
+		(vidinfo->setsplitposition_called ? 256 : 0));
 	save_u32 (currprefs.rtgboards[0].rtgmem_size);
 	save_u32 (state->Address);
 	save_u32 (state->RGBFormat);
