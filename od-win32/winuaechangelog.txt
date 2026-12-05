@@ -1,4 +1,20 @@
 
+Beta 26:
+
+- Beta tags removed.
+- ECS Denise superhires odd/even plane support broke filtered lores. (b25)
+- bsdsocket fixes (b25)
+- Fixed Voodoo 3 8-bit mode graphics glitches and flickering 24-bit mode horizontal scrolling.
+- Fixed Picasso IV (and other Cirrus Logic based cards) 8-bit horizontal scrolling flickering.
+- Fixed Matrox 32-bit ARGB swapped colors.
+- Fixed G-REX PCI slot logic (Slot 1 was real slot 2 and slot 2 was real slot 4) and interrupt level 2/6 selection.
+- More CVPPC/BPPC (Permedia 2) compatibility fixes. (Fixes update features that are not used by P96)
+- Dragging and dropping config file to GUI had inverted check for show_gui option (b23)
+- Partially reverted A2065 changes. ethernet.device works again (Need to confirm if this device driver actually works with real hardware or not).
+- uaegfx loaded screen dragging position from P96 structure even when P96 version was pre-screen dragging, possibly showing random screen dragging position when booting to old P96 WB.
+
+NOTE: Not all 86box SVGA chip big-endian color and 8/24-bit horizontal scrolling have been fixed. These will be most likely fixed after 6.1. Requires re-implementing 86box missing feature that got lost when 86box was updated. FIx is incompatible with latest 86box.
+
 Beta 25:
 
 - If ECS Denise sprite hires x position bit in SPRxCTL is set and bitplane is not superhires: first pixel of sprite is not drawn and it also is not included in collision detection. b24 included it in collision detection.

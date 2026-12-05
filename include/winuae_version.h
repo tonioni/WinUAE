@@ -5,10 +5,10 @@
 #define UAEMINOR 1
 #define UAESUBREV 0
 
-#define WINUAEPUBLICBETA 1
+#define WINUAEPUBLICBETA 0
 
 #if WINUAEPUBLICBETA
-#define WINUAEBETA _T("25")
+#define WINUAEBETA _T("26")
 #else
 #define WINUAEBETA _T("")
 #endif
@@ -28,6 +28,6 @@
 #define GETBDM(x) (((x) - ((x / 10000) * 10000)) / 100)
 #define GETBDD(x) ((x) % 100)
 
-#define WINUAEDATE MAKEBD(2026, 12, 1)
+#define WINUAEDATE MAKEBD(2026, 12, 5)
 
 #endif
