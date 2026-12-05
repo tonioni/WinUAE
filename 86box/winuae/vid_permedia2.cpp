@@ -1798,11 +1798,17 @@ static uint32_t permedia2_mmio_readl(uint32_t addr, void *p)
 				v = permedia2->intreq;
 				break;
 			case 0x18:
-				v = 0x100;
+				/* InFIFOSpace: the real card reads 0x102 when idle. */
+				v = 0x102;
 				break;
 			case 0x20:
-				v = permedia2->gp_outfifocnt;
-				break;
+				/* The output FIFO is 8 words deep. On the real card a Sync that
+				 * finds it full waits and its words enter as the host reads (5 Syncs
+				 * give 2 4 6 8 8 words, then 10 are read). Here the words beyond 8
+				 * wait in gp_outfifo and only the count is limited.
+				 */
+				v = permedia2->gp_outfifocnt < 8 ? permedia2->gp_outfifocnt : 8;
+			break;
 			case 0x50:
 				v = permedia2->linear_byte_control[0];
 				break;
