@@ -2159,6 +2159,55 @@ static void pcmcia_card_check(int changecheck, int insertdev)
 	}
 }
 
+static int pcmcia_hotplug_request;
+static int pcmcia_hotplug_board = -1;
+
+// first configured PCMCIA board, -1 if none
+static int pcmcia_hotplug_find(void)
+{
+	for (int i = 0; i < MAX_EXPANSION_BOARDS; i++) {
+		struct boardromconfig *brc = &currprefs.expansionboard[i];
+		if (brc->device_type) {
+			const struct expansionromtype *ert = get_device_expansion_rom(brc->device_type);
+			if (ert && (ert->deviceflags & EXPANSIONTYPE_PCMCIA))
+				return i;
+		}
+	}
+	return -1;
+}
+
+// Remove or insert the PCMCIA card, as if a user pulled it from the slot
+// or pushed it back in. op 0: query, op 1: remove, op 2: insert.
+// Returns GAYLE_PCMCIA_HOTPLUG plus 1 while a card is in the slot, or 0
+// when no PCMCIA card is configured. Remove and insert run on the next
+// horizontal line, outside the caller's trap.
+uae_u32 gayle_pcmcia_hotplug(uae_u32 op)
+{
+	if (!currprefs.cs_pcmcia || pcmcia_hotplug_find() < 0)
+		return 0;
+	if (op == 1 || op == 2)
+		pcmcia_hotplug_request = op;
+	return GAYLE_PCMCIA_HOTPLUG | (pcmcia_card ? 1 : 0);
+}
+
+static void pcmcia_hotplug_run(void)
+{
+	int op = pcmcia_hotplug_request;
+
+	pcmcia_hotplug_request = 0;
+	pcmcia_delayed_insert_count = 0;
+	pcmcia_delayed_insert = 0;
+	if (op == 1 && pcmcia_card) {
+		int num = pcmcia_eject2(&currprefs);
+		if (num >= 0)
+			pcmcia_hotplug_board = num;
+	} else if (op == 2 && !pcmcia_card) {
+		int num = pcmcia_hotplug_board >= 0 ? pcmcia_hotplug_board : pcmcia_hotplug_find();
+		if (num >= 0)
+			pcmcia_card_check(1, num + 1);
+	}
+}
+
 static void gayle_hsync(void)
 {
 #ifdef WITH_PCI
@@ -2176,6 +2225,8 @@ static void gayle_hsync(void)
 			pcmcia_delayed_insert = 0;
 		}
 	}
+	if (pcmcia_hotplug_request)
+		pcmcia_hotplug_run();
 }
 
 static void initide (void)
