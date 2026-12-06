@@ -1821,25 +1821,27 @@ static int getmidideviceid(int index, bool midiout)
 			}
 			if (res == MMSYSERR_NOERROR) {
 				int retid = -1;
-				struct midiportinfo *mi = midiout ? midioutportinfo[index] : midiinportinfo[index];
+				struct midiportinfo *mi = midiout ? midioutportinfo[index + 1] : midiinportinfo[index];
 				bool matchid = mi->mid == mid && mi->pid == pid;
 				write_log(_T("device %d/%d:'%s':%d:%d\n"), i, max, name, mid, pid);
-				if (j == 0) {
-					if (!_tcscmp(mi->name, name) && matchid) {
-						retid = mi->devid;
+				if (mi->name) {
+					if (j == 0) {
+						if (!_tcscmp(mi->name, name) && matchid) {
+							retid = mi->devid;
+						}
+					} else if (j == 1) {
+						if (!_tcsicmp(mi->name, name)) {
+							retid = mi->devid;
+						}
+					} else if (j == 2) {
+						if (matchid) {
+							retid = mi->devid;
+						}
 					}
-				} else if (j == 1) {
-					if (!_tcsicmp(mi->name, name)) {
-						retid = mi->devid;
+					if (retid >= 0) {
+						write_log("match %d\n", retid);
+						return retid;
 					}
-				} else if (j == 2) {
-					if (matchid) {
-						retid = mi->devid;
-					}
-				}
-				if (retid >= 0) {
-					write_log("match %d\n", retid);
-					return retid;
 				}
 			}
 		}

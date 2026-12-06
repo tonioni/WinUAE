@@ -608,11 +608,11 @@ int Midi_Open(void)
 		// We don't need input for output...
 		if(currprefs.host_midiindev >= 0) {
 			result = midiInOpen(&inHandle, getmidiindeviceid(currprefs.host_midiindev), (DWORD_PTR)MidiInProc, 0, CALLBACK_FUNCTION|MIDI_IO_STATUS);
-			if (result) {
+			if (result != MMSYSERR_NOERROR) {
 				write_log (_T("MIDI IN: error %s / %d while opening port %d\n"), getmidiinerr(err, result), result, currprefs.host_midiindev);
 			}
 			result = midiInStart(inHandle);
-			if (result) {
+			if (result != MMSYSERR_NOERROR) {
 				write_log(_T("MIDI IN START: error %s / %d\n"), getmidiinerr(err, result), result);
 			} else {
 				midi_in_ready = TRUE;
@@ -633,9 +633,9 @@ int Midi_Open(void)
 						midiin[i].dwUser = 0;
 						midiin[i].dwFlags = 0;
 						result = midiInPrepareHeader(inHandle, &midiin[i], sizeof(MIDIHDR));
-						if (!result) {
+						if (result == MMSYSERR_NOERROR) {
 							result = midiInAddBuffer(inHandle, &midiin[i], sizeof(MIDIHDR));
-							if (result) {
+							if (result != MMSYSERR_NOERROR) {
 								write_log(_T("MIDI IN ADDBUFFER: error %s / %d\n"), getmidiinerr(err, result), result);
 								midi_in_ok = false;
 							}
