@@ -14574,6 +14574,12 @@ private:
         entry.bootPri = 0;
         entry.hardfileGeometry = QStringLiteral("0,0,0,512");
         entry.hardfileTail = QStringLiteral(",scsi4");
+        // Start on the first SCSI controller of the configuration
+        QStringList scsiControllers;
+        appendActiveMountControllerChoices(&scsiControllers, MountControllerBusScsi);
+        if (!scsiControllers.isEmpty()) {
+            entry.hardfileTail = mountTailWithController(entry, mountControllerConfigValue(boardCatalog, scsiControllers.first(), 4));
+        }
         if (showNetAdapterMountDialog(&entry, QStringLiteral("Add SCSI Network Adapter"))) {
             addMountEntry(entry);
         }
