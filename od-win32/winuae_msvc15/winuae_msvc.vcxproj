@@ -3252,6 +3252,7 @@
     <ClCompile Include="..\..\qemuvga\vga.cpp" />
     <ClCompile Include="..\..\rtc.cpp" />
     <ClCompile Include="..\..\scp.cpp" />
+    <ClCompile Include="..\..\scsinet.cpp" />
     <ClCompile Include="..\..\scsitape.cpp" />
     <ClCompile Include="..\..\slirp\bootp.cpp" />
     <ClCompile Include="..\..\slirp\cksum.cpp" />

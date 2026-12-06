@@ -2201,6 +2201,7 @@ set(WINUAE_CORE_SOURCES
     scp.cpp
     scsi.cpp
     scsiemul.cpp
+    scsinet.cpp
     scsitape.cpp
     specialmonitors.cpp
     statusline.cpp

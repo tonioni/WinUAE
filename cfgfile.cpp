@@ -1276,7 +1276,12 @@ static void write_filesys_config (struct uae_prefs *p, struct zfile *f)
 					*ptr = 0;
 			}
 		} else {
-			cfgfile_to_path_save(ci->rootdir, str1, ci->type == UAEDEV_DIR ? PATH_DIR : (ci->type == UAEDEV_CD ? PATH_CD : (ci->type == UAEDEV_HDF ? PATH_HDF : PATH_TAPE)));
+			if (ci->type == UAEDEV_NET) {
+				// network backend name, not a path
+				_tcscpy(str1, ci->rootdir);
+			} else {
+				cfgfile_to_path_save(ci->rootdir, str1, ci->type == UAEDEV_DIR ? PATH_DIR : (ci->type == UAEDEV_CD ? PATH_CD : (ci->type == UAEDEV_HDF ? PATH_HDF : PATH_TAPE)));
+			}
 		}
 		int ct = ci->controller_type;
 		int romtype = 0;
@@ -1322,7 +1327,7 @@ static void write_filesys_config (struct uae_prefs *p, struct zfile *f)
 				uci->volname, str);
 			zfile_fputs (f, tmp2);
 #endif
-		} else if (ci->type == UAEDEV_HDF || ci->type == UAEDEV_CD || ci->type == UAEDEV_TAPE) {
+		} else if (ci->type == UAEDEV_HDF || ci->type == UAEDEV_CD || ci->type == UAEDEV_TAPE || ci->type == UAEDEV_NET) {
 			TCHAR filesyspath[MAX_DPATH];
 			cfgfile_to_path_save(ci->filesys, filesyspath, PATH_HDF);
 			TCHAR *sfilesys = cfgfile_escape_min(filesyspath);
@@ -1412,6 +1417,8 @@ static void write_filesys_config (struct uae_prefs *p, struct zfile *f)
 			cfgfile_write_str(f, tmp2, cfgfile_format_uaehf<TCHAR>(_T("cd"), ci->device_emu_unit, tmp).c_str());
 		} else if (ci->type == UAEDEV_TAPE) {
 			cfgfile_write_str(f, tmp2, cfgfile_format_uaehf<TCHAR>(_T("tape"), ci->device_emu_unit, tmp).c_str());
+		} else if (ci->type == UAEDEV_NET) {
+			cfgfile_write_str(f, tmp2, cfgfile_format_uaehf<TCHAR>(_T("net"), ci->device_emu_unit, tmp).c_str());
 		} else {
 			cfgfile_write_str(f, tmp2, cfgfile_format_uaehf<TCHAR>(ci->type == UAEDEV_HDF ? _T("hdf") : _T("dir"), tmp3).c_str());
 		}
@@ -4920,6 +4927,10 @@ struct uaedev_config_data *add_filesys_config (struct uae_prefs *p, int index, s
 				break;
 			if (ci->controller_type >= HD_CONTROLLER_TYPE_SCSI_FIRST && ci->controller_type <= HD_CONTROLLER_TYPE_SCSI_LAST)
 				break;
+		} else if (ci->type == UAEDEV_NET) {
+			if (ci->controller_type >= HD_CONTROLLER_TYPE_SCSI_FIRST && ci->controller_type <= HD_CONTROLLER_TYPE_SCSI_LAST) {
+				break;
+			}
 		} else if (ci->type == UAEDEV_TAPE) {
 			if (ci->controller_type == HD_CONTROLLER_TYPE_UAE)
 				break;
@@ -5403,7 +5414,7 @@ static int cfgfile_parse_newfilesys (struct uae_prefs *p, int nr, int type, TCHA
 		uci.type = UAEDEV_DIR;
 		if (!getintval(&tmpp, &uci.bootpri, 0))
 			goto empty_fs;
-	} else if (type == 1 || ((type == 2 || type == 3 || type == 4) && uaehfentry)) {
+	} else if (type == 1 || ((type == 2 || type == 3 || type == 4 || type == 5) && uaehfentry)) {
 		const bool midmarker = *tmpp == ':';
 		if (type == 4 && midmarker) {
 			// get optional extra path
@@ -5416,7 +5427,7 @@ static int cfgfile_parse_newfilesys (struct uae_prefs *p, int nr, int type, TCHA
 			}
 			tmpp += tmppr - tmppr2;
 		}
-		if (uci.rootdir[0] != ':')
+		if (uci.rootdir[0] != ':' && type != 5)
 			get_hd_geometry (&uci);
 		if (! getintval (&tmpp, &uci.sectors, ',')
 			|| ! getintval (&tmpp, &uci.surfaces, ',')
@@ -5515,6 +5526,10 @@ static int cfgfile_parse_newfilesys (struct uae_prefs *p, int nr, int type, TCHA
 			uci.device_emu_unit = unit;
 			uci.blocksize = 512;
 			uci.type = UAEDEV_TAPE;
+		} else if (type == 5) {
+			uci.device_emu_unit = unit;
+			uci.blocksize = 512;
+			uci.type = UAEDEV_NET;
 		} else {
 			uci.type = UAEDEV_HDF;
 		}
@@ -5580,6 +5595,14 @@ static int cfgfile_parse_filesys (struct uae_prefs *p, const TCHAR *option, TCHA
 						unit = value[4] - '0';
 					if (unit >= 0 && unit <= MAX_TOTAL_SCSI_DEVICES) {
 						type = 3;
+					}
+				} else if (_tcsnicmp (value, _T("net"), 3) == 0 && (value[3] == 0 || value[4] == 0)) {
+					unit = 0;
+					if (value[3] > 0) {
+						unit = value[3] - '0';
+					}
+					if (unit >= 0 && unit <= MAX_TOTAL_SCSI_DEVICES) {
+						type = 5;
 					}
 				} else if (_tcsicmp (value, _T("dir")) == 0) {
 					if (p->got_fs2_hdf2 > 0) {

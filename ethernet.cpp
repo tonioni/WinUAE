@@ -219,6 +219,28 @@ void ethernet_enumerate_free (void)
 #endif
 }
 
+struct netdriverdata *ethernet_find_driver(const TCHAR *name)
+{
+	struct netdriverdata *ndd = NULL;
+
+	netmode = 0;
+	if (!_tcsicmp(slirpd.name, name)) {
+		ndd = &slirpd;
+	}
+	if (!_tcsicmp(slirpd2.name, name)) {
+		ndd = &slirpd2;
+	}
+#ifdef WITH_UAENET_PCAP
+	if (ndd == NULL) {
+		ndd = uaenet_enumerate(name);
+	}
+#endif
+	if (ndd) {
+		netmode = ndd->type;
+	}
+	return ndd;
+}
+
 bool ethernet_enumerate (struct netdriverdata **nddp, int romtype)
 {
 	int j;
@@ -232,21 +254,8 @@ bool ethernet_enumerate (struct netdriverdata **nddp, int romtype)
 
 	gui_flicker_led(LED_NET, 0, 0);
 	if (name) {
-		netmode = 0;
-		*nddp = NULL;
-		if (!_tcsicmp (slirpd.name, name))
-			*nddp = &slirpd;
-		if (!_tcsicmp (slirpd2.name, name))
-			*nddp = &slirpd2;
-#ifdef WITH_UAENET_PCAP
-		if (*nddp == NULL)
-			*nddp = uaenet_enumerate (name);
-#endif
-		if (*nddp) {
-			netmode = (*nddp)->type;
-			return true;
-		}
-		return false;
+		*nddp = ethernet_find_driver(name);
+		return *nddp != NULL;
 	}
 	j = 0;
 	nddp[j++] = &slirpd;
