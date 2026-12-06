@@ -1,6 +1,6 @@
 # Maintainer: Ferenc Boldog <ferenc.boldog@gmail.com>
-_qemu_version="11.1.3"
-_qemu_builder_revision="3047b78acb4f33737a06a57392d472356fe57ac7"
+_qemu_version="11.1.4"
+_qemu_builder_revision="33b95a6fd7a47a97cc885f917f51c53041e886cb"
 _qemu_archive="qemu-${_qemu_version}.tar.xz"
 _qemu_url_default="https://download.qemu.org/${_qemu_archive}"
 
@@ -25,7 +25,7 @@ source=(
 	"floppybridge::git+https://github.com/RobSmithDev/FloppyDriveBridge.git#commit=710fa15cb200303f8c4bde1c931786175f301a68"
 	"https://download.qemu.org/${_qemu_archive}"
 )
-sha256sums=('SKIP' 'SKIP' 'SKIP' '5a8289c7940dc77d3873c81a6c29ba3afe1446fc9d36e77fa1658cdbecb84b22')
+sha256sums=('SKIP' 'SKIP' 'SKIP' '2ec793f6eb71425797906837e05f7539df2ba580810d5bcfcbb06f2dc9b07458')
 
 pkgver() {
     cd "${pkgname}"

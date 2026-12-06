@@ -361,9 +361,9 @@ set(WINUAE_DRIVE_SOUNDS_SHA256
 set(WINUAE_DRIVE_SOUNDS_DIR "${CMAKE_BINARY_DIR}/_deps/drive-sounds"
     CACHE PATH "Cache directory containing plugins/floppysounds from drive_sounds.zip")
 
-set(WINUAE_QEMU_UAE_QEMU_VERSION "11.1.3" CACHE STRING
+set(WINUAE_QEMU_UAE_QEMU_VERSION "11.1.4" CACHE STRING
     "QEMU release to use for the bundled PPC plugin")
-set(WINUAE_QEMU_UAE_BUILDER_REVISION "3047b78acb4f33737a06a57392d472356fe57ac7"
+set(WINUAE_QEMU_UAE_BUILDER_REVISION "33b95a6fd7a47a97cc885f917f51c53041e886cb"
     CACHE STRING "Commit used for automatically cloned QEMU-UAE builders")
 set(WINUAE_QEMU_UAE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../qemu-uae"
     CACHE PATH "QEMU-UAE plugin source directory")
@@ -2944,7 +2944,7 @@ if(UNIX AND WINUAE_UNIX_WITH_PPC_QEMU AND NOT WINUAE_UNIX_EXTERNAL_QEMU_UAE_PLUG
             "way to provide qemu-uae.so was found. Provide one of:\n"
             "  -DWINUAE_QEMU_UAE_PLUGIN_FILE=/path/to/qemu-uae.so (prebuilt plugin)\n"
             "  -DWINUAE_QEMU_UAE_BUILDER_DIR=/path/to/uae-ppc-plugin (builder checkout; "
-            "offline builds also want -DWINUAE_QEMU_UAE_QEMU_TARBALL=/path/to/qemu-11.1.3.tar.xz)\n"
+            "offline builds also want -DWINUAE_QEMU_UAE_QEMU_TARBALL=/path/to/qemu-11.1.4.tar.xz)\n"
             "  -DWINUAE_QEMU_UAE_BUILDER_FETCH=ON to clone ${WINUAE_QEMU_UAE_BUILDER_URL} at build time\n"
             "  a qemu-uae source tree at ${WINUAE_QEMU_UAE_SOURCE_DIR}\n"
             "Or use -DWINUAE_UNIX_EXTERNAL_QEMU_UAE_PLUGIN=ON when a separate "
