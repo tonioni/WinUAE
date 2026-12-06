@@ -391,13 +391,23 @@ static int net_wifi_entry(uae_u8 *d)
 	return NET_WIFI_ENTRY_SIZE;
 }
 
-static void net_illegal(uae_u8 *s, int *sense_len, uae_u8 asc)
+static int net_illegal(uae_u8 *s, int *sense_len, int *data_len, uae_u8 asc)
 {
 	s[0] = 0x70;
 	s[2] = 5; // ILLEGAL REQUEST
 	s[7] = 10;
 	s[12] = asc;
 	*sense_len = 0x12;
+	*data_len = 0;
+	return 2; // CHECK CONDITION
+}
+
+static bool net_read_size_ok(const uae_u8 *cmd)
+{
+	int size = (cmd[3] << 8) | cmd[4];
+
+	// room for the batch header, or for the DaynaPORT header and a runt frame
+	return (cmd[2] & NET_BATCH) ? size >= 4 : size >= 6 + 64;
 }
 
 int scsi_net_emulate(struct scsi_data_net *sn, uae_u8 *cmd, int scsi_cmd_len,
@@ -455,9 +465,8 @@ int scsi_net_emulate(struct scsi_data_net *sn, uae_u8 *cmd, int scsi_cmd_len,
 		len = 18 < cmd[4] ? 18 : cmd[4];
 		break;
 	case NETCMD_READ:
-		if (!(cmd[2] & NET_BATCH) ? size < 6 : size < 4) {
-			net_illegal(s, sense_len, 0x24);
-			return 2;
+		if (!net_read_size_ok(cmd)) {
+			return net_illegal(s, sense_len, data_len, 0x24);
 		}
 		len = net_read(sn, cmd, d);
 		break;
@@ -495,9 +504,8 @@ int scsi_net_emulate(struct scsi_data_net *sn, uae_u8 *cmd, int scsi_cmd_len,
 			// Always connected
 			break;
 		case NETWIFI_ALTREAD:
-			if (size < 4) {
-				net_illegal(s, sense_len, 0x24);
-				return 2;
+			if (!net_read_size_ok(cmd)) {
+				return net_illegal(s, sense_len, data_len, 0x24);
 			}
 			len = net_read(sn, cmd, d);
 			break;
@@ -516,13 +524,11 @@ int scsi_net_emulate(struct scsi_data_net *sn, uae_u8 *cmd, int scsi_cmd_len,
 			len = 12;
 			break;
 		default:
-			net_illegal(s, sense_len, 0x20);
-			return 2;
+			return net_illegal(s, sense_len, data_len, 0x20);
 		}
 		break;
 	default:
-		net_illegal(s, sense_len, 0x20);
-		return 2;
+		return net_illegal(s, sense_len, data_len, 0x20);
 	}
 	*data_len = len;
 	return 0;
