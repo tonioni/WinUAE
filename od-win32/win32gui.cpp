@@ -4807,6 +4807,9 @@ static void harddisktype (TCHAR *s, struct uaedev_config_info *ci)
 		case UAEDEV_HDF:
 		_tcscpy (s, _T("HDF"));
 		break;
+		case UAEDEV_NET:
+		_tcscpy (s, _T("NET"));
+		break;
 		default:
 		_tcscpy (s, _T("n/a"));
 		break;
@@ -16362,6 +16365,10 @@ static void harddisk_edit (HWND hDlg)
 	if (type < 0)
 		type = uci->ci.type == UAEDEV_HDF ? FILESYS_HARDFILE : FILESYS_VIRTUAL;
 
+	if (uci->ci.type == UAEDEV_NET) {
+		// no editor yet, the unit is configured in the configuration file
+		return;
+	}
 	if (uci->ci.type == UAEDEV_CD) {
 		memcpy (&current_cddlg.ci, uci, sizeof (struct uaedev_config_info));
 		if (CustomCreateDialogBox(IDD_CDDRIVE, hDlg, CDDriveSettingsProc)) {
