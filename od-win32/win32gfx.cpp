@@ -1362,16 +1362,17 @@ void flush_clear_screen (struct vidbuffer *vb)
 
 void getrtgfilterdata(int monid, displayscale *ds)
 {
- AmigaMonitor *mon = &AMonitors[monid];
- const picasso96_state_struct *state = &picasso96_state[monid];
- host_rtg_offset offset;
- host_rtg_filterdata(ds, mon->currentmode.native_width, mon->currentmode.native_height,
-  state->Width, state->Height, state->HLineDBL, state->VLineDBL,
-  mon->scalepicasso, adisplays[monid].picasso_on, &offset);
- picasso_offset_x = offset.x;
- picasso_offset_y = offset.y;
- picasso_offset_mx = offset.mx;
- picasso_offset_my = offset.my;
+	AmigaMonitor *mon = &AMonitors[monid];
+	const picasso96_state_struct *state = &picasso96_state[monid];
+	host_rtg_offset offset;
+
+	host_rtg_filterdata(ds, mon->currentmode.native_width, mon->currentmode.native_height,
+		state->Width, state->Height, state->HLineDBL, state->VLineDBL,
+	mon->scalepicasso, adisplays[monid].picasso_on, &offset);
+	picasso_offset_x = offset.x;
+	picasso_offset_y = offset.y;
+	picasso_offset_mx = offset.mx;
+	picasso_offset_my = offset.my;
 }
 
 static uae_u8 *gfx_lock_picasso2(int monid, bool fullupdate)
@@ -3838,8 +3839,15 @@ void updatewinfsmode(int monid, struct uae_prefs *p)
 
 	fixup_prefs_dimensions (p);
 	int fs = isfullscreen_2(p);
-	if (fs != 0) {
+	if (fs > 0) {
 		p->gfx_monitor[monid].gfx_size = p->gfx_monitor[monid].gfx_size_fs;
+	} else if (fs < 0) {
+		RECT rc = getdisplay(p, monid)->rect;
+		p->gfx_monitor[monid].gfx_size.width = rc.right - rc.left;
+		p->gfx_monitor[monid].gfx_size.height = rc.bottom - rc.top;
+		p->gfx_monitor[monid].gfx_size.x = 0;
+		p->gfx_monitor[monid].gfx_size.y = 0;
+		p->gfx_monitor[monid].gfx_size.special = p->gfx_monitor[monid].gfx_size_fs.special;
 	} else {
 		p->gfx_monitor[monid].gfx_size = p->gfx_monitor[monid].gfx_size_win;
 	}

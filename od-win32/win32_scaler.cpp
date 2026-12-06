@@ -20,22 +20,26 @@
 
 void getfilterdata(int monid, displayscale *ds)
 {
- AmigaMonitor *mon = &AMonitors[monid];
- monconfig *gmc = &currprefs.gfx_monitor[mon->monitor_id];
- host_scaler host = {};
- host.monitor_id = mon->monitor_id;
- host.rtg = mon->screen_is_picasso;
- host.integer_width = isfullscreen() < 0 ? ds->dstwidth : gmc->gfx_size.width;
- host.integer_height = isfullscreen() < 0 ? ds->dstheight : gmc->gfx_size.height;
- host.shader_rect = D3D_getscalerect;
- host.rtg_scale = getrtgfilterdata;
+	AmigaMonitor *mon = &AMonitors[monid];
+	monconfig *gmc = &currprefs.gfx_monitor[mon->monitor_id];
+	host_scaler host = {};
+	host.monitor_id = mon->monitor_id;
+	host.rtg = mon->screen_is_picasso;
+	host.integer_width = isfullscreen() < 0 ? ds->dstwidth : gmc->gfx_size.width;
+	host.integer_height = isfullscreen() < 0 ? ds->dstheight : gmc->gfx_size.height;
+	host.shader_rect = D3D_getscalerect;
+	host.rtg_scale = getrtgfilterdata;
 #ifdef RETROPLATFORM
- host.mode_changed = rp_screenmode_changed;
+	host.mode_changed = rp_screenmode_changed;
 #endif
- int precision;
- if (!host.rtg) fpux_save(&precision);
- host_getfilterdata(monid, ds, host);
- if (!host.rtg) fpux_restore(&precision);
+	int precision;
+	if (!host.rtg) {
+		fpux_save(&precision);
+	}
+	host_getfilterdata(monid, ds, host);
+	if (!host.rtg) {
+		fpux_restore(&precision);
+	}
 }
 
 void freefilterbuffer(int monid, uae_u8 *buf, bool unlock)

@@ -36,17 +36,18 @@ static bool getmanualpos(int monid, int *cxp, int *cyp, int *cwp, int *chp)
 {
 	struct vidbuf_description *avidinfo = &adisplays[monid].gfxvidinfo;
 	int v, cx, cy, cw, ch;
+	bool manualallzero = !currprefs.gfx_xcenter_pos && !currprefs.gfx_ycenter_pos && !currprefs.gfx_xcenter_size && !currprefs.gfx_ycenter_size;
 
 	cx = *cxp;
 	cy = *cyp;
 
 	v = currprefs.gfx_xcenter_pos;
-	if (v >= MANUAL_SCALE_MIN_RANGE) {
+	if (v >= MANUAL_SCALE_MIN_RANGE && !manualallzero) {
 		cx = (v >> (RES_MAX - currprefs.gfx_resolution)) - cx;
 	}
 
 	v = currprefs.gfx_ycenter_pos;
-	if (v >= MANUAL_SCALE_MIN_RANGE) {
+	if (v >= MANUAL_SCALE_MIN_RANGE && !manualallzero) {
 		cy = (v >> (VRES_MAX - currprefs.gfx_vresolution)) - cy;
 	}
 
@@ -71,7 +72,8 @@ static bool getmanualpos(int monid, int *cxp, int *cyp, int *cwp, int *chp)
 	*cwp = cw;
 	*chp = ch;
 
-	return currprefs.gfx_xcenter_pos >= MANUAL_SCALE_MIN_RANGE || currprefs.gfx_ycenter_pos >= MANUAL_SCALE_MIN_RANGE || currprefs.gfx_xcenter_size > 0 || currprefs.gfx_ycenter_size > 0;
+	return (currprefs.gfx_xcenter_pos >= MANUAL_SCALE_MIN_RANGE || currprefs.gfx_ycenter_pos >= MANUAL_SCALE_MIN_RANGE ||
+		currprefs.gfx_xcenter_size > 0 || currprefs.gfx_ycenter_size > 0) && !manualallzero;
 }
 
 static bool get_auto_aspect_ratio(int monid, int cw, int ch, int crealh, int scalemode, float *autoaspectratio, int idx)
@@ -220,6 +222,7 @@ void host_getfilterdata(int monid, struct displayscale *ds, const host_scaler &h
 	int aspect_type = currprefs.gf[idx].gfx_filter_aspect_type;
 	int filter_aspect = currprefs.gf[idx].gfx_filter_aspect;
 	int palntscadjust = (currprefs.gfx_ntscpixels ? 1 : 0) | (currprefs.gfx_ntscpixelspal ? 2 : 0);
+	bool manualallzero = !currprefs.gfx_xcenter_pos && !currprefs.gfx_ycenter_pos && !currprefs.gfx_xcenter_size && !currprefs.gfx_ycenter_size;
 	int autoselect = 0;
 
 	float filter_horiz_zoom = currprefs.gf[idx].gfx_filter_horiz_zoom / 1000.0f;
@@ -390,7 +393,7 @@ void host_getfilterdata(int monid, struct displayscale *ds, const host_scaler &h
 				bool ok = true;
 				bool manual = false;
 
-				if (currprefs.gfx_xcenter_pos >= MANUAL_SCALE_MIN_RANGE || currprefs.gfx_ycenter_pos >= MANUAL_SCALE_MIN_RANGE) {
+				if (!manualallzero && (currprefs.gfx_xcenter_pos >= MANUAL_SCALE_MIN_RANGE || currprefs.gfx_ycenter_pos >= MANUAL_SCALE_MIN_RANGE)) {
 					changed_prefs.gf[idx].gfx_filter_horiz_offset = currprefs.gf[idx].gfx_filter_horiz_offset = 0.0;
 					changed_prefs.gf[idx].gfx_filter_vert_offset = currprefs.gf[idx].gfx_filter_vert_offset = 0.0;
 					filter_horiz_offset = 0.0;
@@ -479,7 +482,7 @@ void host_getfilterdata(int monid, struct displayscale *ds, const host_scaler &h
 			filter_horiz_offset = 0.0;
 			filter_vert_offset = 0.0;
 
-			get_custom_topedge (&cx, &cy, currprefs.gfx_xcenter_pos < MANUAL_SCALE_MIN_RANGE && currprefs.gfx_ycenter_pos < MANUAL_SCALE_MIN_RANGE);
+			get_custom_topedge (&cx, &cy, manualallzero || (currprefs.gfx_xcenter_pos < MANUAL_SCALE_MIN_RANGE && currprefs.gfx_ycenter_pos < MANUAL_SCALE_MIN_RANGE));
 			//write_log (_T("%dx%d %dx%d\n"), cx, cy, currprefs.gfx_resolution, currprefs.gfx_vresolution);
 
 			getmanualpos(monid, &cx, &cy, &cw, &ch);
@@ -606,10 +609,10 @@ void host_getfilterdata(int monid, struct displayscale *ds, const host_scaler &h
 
 				int ww = (int)(ds->outwidth * scalex);
 				int hh = (int)(ds->outheight * scaley);
-				if (currprefs.gfx_xcenter_size >= 0) {
+				if (currprefs.gfx_xcenter_size > 0) {
 					ww = currprefs.gfx_xcenter_size;
 				}
-				if (currprefs.gfx_ycenter_size >= 0) {
+				if (currprefs.gfx_ycenter_size > 0) {
 					hh = currprefs.gfx_ycenter_size;
 				}
 				if (scalemode == oscalemode && !useold) {
