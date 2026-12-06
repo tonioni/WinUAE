@@ -37,6 +37,7 @@
 #include "zfile.h"
 #include "gfxboard.h"
 #include "ethernet.h"
+#include "sana2.h"
 #include "registry.h"
 #ifdef PROWIZARD
 #include "moduleripper.h"
@@ -160,7 +161,12 @@ static WinUaeQtBoardCatalog bridgeBoardCatalog(void *)
 {
     WinUaeQtBoardCatalog catalog;
 
-    target_ethernet_enumerate();
+    struct netdriverdata **drivers = target_ethernet_enumerate();
+    for (int i = 0; drivers && i < MAX_TOTAL_NET_DEVICES && drivers[i]; i++) {
+        if (drivers[i]->name) {
+            catalog.networkAdapters.append(bridgeText(drivers[i]->name));
+        }
+    }
     ethernet_updateselection();
 
     for (int i = 0; expansionroms[i].name; i++) {

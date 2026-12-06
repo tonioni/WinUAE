@@ -132,6 +132,24 @@ static bool testTapeMount()
     return ok;
 }
 
+static bool testNetMount()
+{
+    WinUaeQtMountEntry entry;
+    bool ok = parseWinUaeQtUaehfMountValue(QStringLiteral("net0,rw,:slirp,0,0,0,512,0,,scsi4_a2091"), &entry);
+    ok = require(ok, "uaehf net did not parse") && ok;
+    ok = requireText(entry.kind, QStringLiteral("net"), "net kind") && ok;
+    ok = requireInt(entry.emuUnit, 0, "net unit") && ok;
+    ok = requireText(entry.path, QStringLiteral("slirp"), "net backend") && ok;
+    ok = requireText(entry.hardfileTail, QStringLiteral(",scsi4_a2091"), "net tail") && ok;
+    ok = requireText(serializeWinUaeQtUaehfNetMountValue(entry), QStringLiteral("net0,rw,:slirp,0,0,0,512,0,,scsi4_a2091"), "uaehf net serialized value") && ok;
+    WinUaeQtMountEntry named;
+    ok = require(parseWinUaeQtUaehfMountValue(QStringLiteral("net1,rw,NET1:tap:tap0,0,0,0,512,0,,scsi3_cpuboard"), &named), "named net did not parse") && ok;
+    ok = requireInt(named.emuUnit, 1, "named net unit") && ok;
+    ok = requireText(named.path, QStringLiteral("tap:tap0"), "named net backend") && ok;
+    ok = requireText(serializeWinUaeQtUaehfNetMountValue(named), QStringLiteral("net1,rw,:tap:tap0,0,0,0,512,0,,scsi3_cpuboard"), "named net serialized value") && ok;
+    return ok;
+}
+
 static bool testConfigFieldList()
 {
     const QStringList fields = winUaeQtConfigFieldList(QStringLiteral(",ide0,\"/tmp/Geo,One\",CF,ATA2+S,flags=0x1"));
@@ -234,6 +252,7 @@ int main()
     ok = testHardfileMount() && ok;
     ok = testCdMount() && ok;
     ok = testTapeMount() && ok;
+    ok = testNetMount() && ok;
     ok = testConfigFieldList() && ok;
     ok = requireText(winUaeQtSanitizedAmigaName(QStringLiteral("dh:0, "), QStringLiteral("DH0"), true), QStringLiteral("DH_0_"), "sanitized name") && ok;
     return ok ? 0 : 1;

@@ -115,6 +115,8 @@ struct WinUaeQtBoardCatalog {
     QVector<WinUaeQtExpansionBoardCatalogItem> expansionBoards;
     QVector<WinUaeQtCpuBoardCatalogItem> cpuBoards;
     QVector<WinUaeQtRtgBoardCatalogItem> rtgBoards;
+    // Ethernet backends (slirp, pcap and tap interfaces) by name
+    QStringList networkAdapters;
 };
 
 // A known (detected) ROM: its database name and the file that provides it.

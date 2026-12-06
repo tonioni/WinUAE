@@ -5916,6 +5916,7 @@ private:
     QPushButton *addHardDriveMountButton = nullptr;
     QPushButton *addCdMountButton = nullptr;
     QPushButton *addTapeMountButton = nullptr;
+    QPushButton *addNetMountButton = nullptr;
     QPushButton *propertiesMountButton = nullptr;
     QPushButton *removeMountButton = nullptr;
     QComboBox *cdSlotNumber = nullptr;
@@ -7914,6 +7915,7 @@ private:
         addHardDriveMountButton = new QPushButton(QStringLiteral("Add Hard Drive..."));
         addCdMountButton = new QPushButton(QStringLiteral("Add SCSI/IDE CD Drive"));
         addTapeMountButton = new QPushButton(QStringLiteral("Add SCSI/IDE Tape Drive"));
+        addNetMountButton = new QPushButton(QStringLiteral("Add SCSI Network Adapter"));
         propertiesMountButton = new QPushButton(QStringLiteral("Properties"));
         removeMountButton = new QPushButton(QStringLiteral("Remove"));
         buttons->setColumnStretch(4, 1);
@@ -7922,7 +7924,8 @@ private:
         buttons->addWidget(addHardDriveMountButton, 0, 2);
         buttons->addWidget(addCdMountButton, 1, 0);
         buttons->addWidget(addTapeMountButton, 1, 1);
-        buttons->addWidget(propertiesMountButton, 1, 2);
+        buttons->addWidget(addNetMountButton, 1, 2);
+        buttons->addWidget(propertiesMountButton, 0, 3);
         buttons->addWidget(removeMountButton, 1, 3);
         root->addLayout(buttons);
 
@@ -7978,6 +7981,7 @@ private:
         connect(addHardDriveMountButton, &QPushButton::clicked, this, [this]() { addHardDriveMountDialog(); });
         connect(addCdMountButton, &QPushButton::clicked, this, [this]() { addCdDriveMountDialog(); });
         connect(addTapeMountButton, &QPushButton::clicked, this, [this]() { addTapeDriveMountDialog(); });
+        connect(addNetMountButton, &QPushButton::clicked, this, [this]() { addNetAdapterMountDialog(); });
         connect(cdSlotNumber, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
             if (cdSlotUpdating || index < 0 || index >= MaxCdSlots) {
                 return;
@@ -14560,6 +14564,21 @@ private:
         }
     }
 
+    void addNetAdapterMountDialog()
+    {
+        WinUaeQtMountEntry entry;
+        entry.kind = QStringLiteral("net");
+        entry.emuUnit = nextMountEmuUnit(QStringLiteral("net"));
+        entry.path = QStringLiteral("slirp");
+        entry.readOnly = false;
+        entry.bootPri = 0;
+        entry.hardfileGeometry = QStringLiteral("0,0,0,512");
+        entry.hardfileTail = QStringLiteral(",scsi4");
+        if (showNetAdapterMountDialog(&entry, QStringLiteral("Add SCSI Network Adapter"))) {
+            addMountEntry(entry);
+        }
+    }
+
     void addMountEntry(const WinUaeQtMountEntry &entry)
     {
         if (!mountedDrives || mountedDrives->topLevelItemCount() >= MaxMountEntries) {
@@ -14578,7 +14597,7 @@ private:
         if (entry.kind == QStringLiteral("hdf")) {
             return QStringLiteral("hardfile2");
         }
-        if (entry.kind == QStringLiteral("cd") || entry.kind == QStringLiteral("tape")) {
+        if (entry.kind == QStringLiteral("cd") || entry.kind == QStringLiteral("tape") || entry.kind == QStringLiteral("net")) {
             return QStringLiteral("uaehf%1").arg(index);
         }
         return QString();
@@ -14597,6 +14616,9 @@ private:
         }
         if (entry.kind == QStringLiteral("tape")) {
             return serializeWinUaeQtUaehfTapeMountValue(entry);
+        }
+        if (entry.kind == QStringLiteral("net")) {
+            return serializeWinUaeQtUaehfNetMountValue(entry);
         }
         return QString();
     }
@@ -14663,6 +14685,14 @@ private:
             if (normalized.hardfileGeometry.isEmpty()) {
                 normalized.hardfileGeometry = QStringLiteral("0,0,0,512");
             }
+        } else if (normalized.kind == QStringLiteral("net")) {
+            normalized.device.clear();
+            normalized.volume = QStringLiteral("NET");
+            normalized.readOnly = false;
+            normalized.bootPri = 0;
+            if (normalized.hardfileGeometry.isEmpty()) {
+                normalized.hardfileGeometry = QStringLiteral("0,0,0,512");
+            }
         }
 
         QString deviceText = normalized.device;
@@ -14678,6 +14708,10 @@ private:
             deviceText = mountControllerDisplay(boardCatalog, normalized);
             volumeText = QStringLiteral("TAPE");
             blockSizeText = QStringLiteral("512");
+            bootPriText = QStringLiteral("n/a");
+        } else if (normalized.kind == QStringLiteral("net")) {
+            deviceText = mountControllerDisplay(boardCatalog, normalized);
+            volumeText = QStringLiteral("NET");
             bootPriText = QStringLiteral("n/a");
         } else if (normalized.kind == QStringLiteral("hdf")) {
             const QStringList geometry = normalized.hardfileGeometry.split(QLatin1Char(','));
@@ -14766,6 +14800,9 @@ private:
         if (addTapeMountButton) {
             addTapeMountButton->setEnabled(canAdd);
         }
+        if (addNetMountButton) {
+            addNetMountButton->setEnabled(canAdd);
+        }
         if (propertiesMountButton) {
             propertiesMountButton->setEnabled(!mountedDrives->selectedItems().isEmpty());
         }
@@ -14810,6 +14847,8 @@ private:
             accepted = showCdDriveMountDialog(&entry, QStringLiteral("CD Drive Properties"));
         } else if (entry.kind == QStringLiteral("tape")) {
             accepted = showTapeDriveMountDialog(&entry, QStringLiteral("Tape Drive Properties"));
+        } else if (entry.kind == QStringLiteral("net")) {
+            accepted = showNetAdapterMountDialog(&entry, QStringLiteral("SCSI Network Adapter Properties"));
         }
         if (accepted) {
             updateMountItem(item, entry);
@@ -15417,6 +15456,78 @@ private:
         entry->path = path->text().trimmed();
         entry->emuUnit = tapeUnit->value();
         entry->readOnly = !readWrite->isChecked();
+        entry->bootPri = 0;
+        entry->hardfileGeometry = QStringLiteral("0,0,0,512");
+        entry->hardfileTail = mountTailWithController(*entry, mountControllerConfigValue(boardCatalog, controller->currentText(), controllerUnit->value()));
+        return true;
+    }
+
+    bool showNetAdapterMountDialog(WinUaeQtMountEntry *entry, const QString &title)
+    {
+        if (!entry) {
+            return false;
+        }
+
+        QDialog dialog(this);
+        dialog.setWindowTitle(title);
+
+        QStringList adapters = boardCatalog.networkAdapters;
+        if (adapters.isEmpty()) {
+            adapters << QStringLiteral("slirp") << QStringLiteral("slirp_inbound");
+        }
+        const QString current = entry->path.isEmpty() ? QStringLiteral("slirp") : entry->path;
+        if (!adapters.contains(current)) {
+            adapters.append(current);
+        }
+        QComboBox *adapter = combo(adapters, current);
+        adapter->setEditable(true);
+        QSpinBox *netUnit = new QSpinBox;
+        netUnit->setRange(0, MaxControllerUnits - 1);
+        netUnit->setValue(qBound(0, entry->emuUnit, MaxControllerUnits - 1));
+        QComboBox *controller = combo(mountControllerItemsForDialog(false, false, true, *entry, QStringLiteral("scsi4")), mountControllerFamily(boardCatalog, *entry, QStringLiteral("scsi4")));
+        QSpinBox *controllerUnit = new QSpinBox;
+        controllerUnit->setRange(0, MaxControllerUnits - 1);
+        controllerUnit->setValue(mountControllerUnit(*entry, QStringLiteral("scsi4")));
+        updateControllerUnitRange(controllerUnit, controller->currentText());
+        QLabel *note = new QLabel(QStringLiteral("Emulates a DaynaPORT / AmigaNET SCSI Wi-Fi adapter (BlueSCSI, ZuluSCSI) for scsidayna.device. Pick a free SCSI ID on an emulated SCSI controller."));
+        note->setWordWrap(true);
+
+        QGridLayout *fields = new QGridLayout;
+        fields->setColumnStretch(1, 1);
+        fields->addWidget(label(QStringLiteral("Network:")), 0, 0);
+        fields->addWidget(adapter, 0, 1, 1, 3);
+        fields->addWidget(label(QStringLiteral("Adapter unit:")), 1, 0);
+        fields->addWidget(netUnit, 1, 1);
+        fields->addWidget(label(QStringLiteral("Controller:")), 2, 0);
+        fields->addWidget(controller, 2, 1, 1, 3);
+        fields->addWidget(label(QStringLiteral("SCSI ID:")), 3, 0);
+        fields->addWidget(controllerUnit, 3, 1);
+        fields->addWidget(note, 4, 0, 1, 4);
+
+        QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        QVBoxLayout *root = new QVBoxLayout(&dialog);
+        root->addLayout(fields);
+        root->addWidget(buttons);
+
+        connect(controller, &QComboBox::currentTextChanged, this, [this, controllerUnit](const QString &text) {
+            updateControllerUnitRange(controllerUnit, text);
+        });
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+        if (dialog.exec() != QDialog::Accepted) {
+            return false;
+        }
+
+        entry->kind = QStringLiteral("net");
+        entry->device.clear();
+        entry->volume = QStringLiteral("NET");
+        entry->path = adapter->currentText().trimmed();
+        if (entry->path.isEmpty()) {
+            entry->path = QStringLiteral("slirp");
+        }
+        entry->emuUnit = netUnit->value();
+        entry->readOnly = false;
         entry->bootPri = 0;
         entry->hardfileGeometry = QStringLiteral("0,0,0,512");
         entry->hardfileTail = mountTailWithController(*entry, mountControllerConfigValue(boardCatalog, controller->currentText(), controllerUnit->value()));

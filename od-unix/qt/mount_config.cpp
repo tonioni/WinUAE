@@ -209,6 +209,18 @@ bool parseWinUaeQtUaehfMountValue(const QString &value, WinUaeQtMountEntry *entr
         }
         return true;
     }
+    if (parseUnitSuffix(kind, QStringLiteral("net"), &unit)) {
+        if (!parseHardfileMountValue(rest, entry)) {
+            return false;
+        }
+        entry->kind = QStringLiteral("net");
+        entry->emuUnit = unit;
+        entry->rawConfig = rest;
+        if (entry->hardfileGeometry.isEmpty()) {
+            entry->hardfileGeometry = QStringLiteral("0,0,0,512");
+        }
+        return true;
+    }
     return false;
 }
 
@@ -282,6 +294,16 @@ QString serializeWinUaeQtUaehfCdMountValue(const WinUaeQtMountEntry &entry)
     cd.bootPri = 0;
     return QString::fromStdU16String(cfgfile_format_uaehf<char16_t>(u"cd", qBound(0, cd.emuUnit, 9),
         serializeWinUaeQtHardfileLikeMountValue(cd, QString(), QStringLiteral("0,0,0,2048"), QStringLiteral(",ide0")).toStdU16String()));
+}
+
+QString serializeWinUaeQtUaehfNetMountValue(const WinUaeQtMountEntry &entry)
+{
+    WinUaeQtMountEntry net = entry;
+    net.device.clear();
+    net.readOnly = false;
+    net.bootPri = 0;
+    return QString::fromStdU16String(cfgfile_format_uaehf<char16_t>(u"net", qBound(0, net.emuUnit, 9),
+        serializeWinUaeQtHardfileLikeMountValue(net, QString(), QStringLiteral("0,0,0,512"), QStringLiteral(",scsi0")).toStdU16String()));
 }
 
 QString serializeWinUaeQtUaehfTapeMountValue(const WinUaeQtMountEntry &entry)
