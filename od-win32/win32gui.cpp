@@ -17975,6 +17975,7 @@ static void enable_for_portsdlg (HWND hDlg)
 {
 	int v;
 	int isprinter, issampler;
+	bool fileprinter = _tcsnicmp(workprefs.prtname, _T("FILE:"), 5) == 0;
 
 	ew (hDlg, IDC_SWAP, TRUE);
 #if !defined (SERIAL_PORT)
@@ -18014,7 +18015,7 @@ static void enable_for_portsdlg (HWND hDlg)
 	ew (hDlg, IDC_SAMPLERLIST, issampler);
 	ew (hDlg, IDC_SAMPLER_STEREO, issampler && workprefs.host_samplersoundcard >= 0);
 	ew (hDlg, IDC_PRINTERAUTOFLUSH, isprinter);
-	ew (hDlg, IDC_PRINTERTYPELIST, isprinter && _tcsnicmp(workprefs.prtname, _T("FILE:"), 5));
+	ew (hDlg, IDC_PRINTERTYPELIST, isprinter && !fileprinter);
 	ew (hDlg, IDC_FLUSHPRINTER, isprinteropen () && isprinter ? TRUE : FALSE);
 	ew (hDlg, IDC_PSPRINTER, full_property_sheet && ghostscript_available && isprinter ? TRUE : FALSE);
 	ew (hDlg, IDC_PSPRINTERDETECT, full_property_sheet && isprinter ? TRUE : FALSE);
@@ -18231,7 +18232,7 @@ static int midi2devidx (struct midiportinfo **mid, int devid)
 	return -1;
 }
 
-static void values_from_portsdlg (HWND hDlg)
+static void values_from_portsdlg (HWND hDlg, int wParam)
 {
 	int v;
 	TCHAR tmp[256];
@@ -18256,17 +18257,20 @@ static void values_from_portsdlg (HWND hDlg)
 		if (item == 1) {
 			TCHAR path[MAX_DPATH] = { 0 };
 			if (!_tcsnicmp(workprefs.prtname, _T("FILE:"), 5)) {
+				got = 1;
 				_tcscpy(path, workprefs.prtname + 5);
 			}
-			if (DirectorySelection(hDlg, &printtofileguid, path)) {
-				_tcscpy(workprefs.prtname, _T("FILE:"));
-				_tcscat(workprefs.prtname, path);
-				got = 1;
-				ew(hDlg, IDC_PRINTERTYPELIST, FALSE);
-			} else {
-				xSendDlgItemMessage(hDlg, IDC_PRINTERLIST, CB_SETCURSEL, 0, 0L);
+			if (wParam == IDC_PRINTERLIST) {
+				if (DirectorySelection(hDlg, &printtofileguid, path)) {
+					_tcscpy(workprefs.prtname, _T("FILE:"));
+					_tcscat(workprefs.prtname, path);
+					got = 1;
+					ew(hDlg, IDC_PRINTERTYPELIST, FALSE);
+				} else {
+					xSendDlgItemMessage(hDlg, IDC_PRINTERLIST, CB_SETCURSEL, 0, 0L);
+				}
+				xSendDlgItemMessage(hDlg, IDC_PRINTERTYPELIST, CB_SETCURSEL, 0, 0L);
 			}
-			xSendDlgItemMessage(hDlg, IDC_PRINTERTYPELIST, CB_SETCURSEL, 0, 0L);
 		} else if (item > 1) {
 			workprefs.host_samplersoundcard = -1;
 			item -= 2;
@@ -18862,7 +18866,7 @@ static INT_PTR CALLBACK IOPortsDlgProc (HWND hDlg, UINT msg, WPARAM wParam, LPAR
 			}
 		} else if (wParam == IDC_UAESERIAL || wParam == IDC_SER_SHARED || wParam == IDC_SER_DIRECT || wParam == IDC_SER_CTSRTS || wParam == IDC_SER_RTSCTSDTRDTECD || wParam == IDC_SER_RI ||
 			wParam == IDC_SER_CRLF || wParam == IDC_PRINTERAUTOFLUSH || wParam == IDC_SAMPLER_STEREO || wParam == IDC_MIDIROUTER) {
-			values_from_portsdlg (hDlg);
+			values_from_portsdlg (hDlg, wParam);
 		} else {
 			if (HIWORD (wParam) == CBN_SELCHANGE) {
 				switch (LOWORD (wParam))
@@ -18873,7 +18877,7 @@ static INT_PTR CALLBACK IOPortsDlgProc (HWND hDlg, UINT msg, WPARAM wParam, LPAR
 				case IDC_MIDIOUTLIST:
 				case IDC_MIDIINLIST:
 				case IDC_DONGLELIST:
-					values_from_portsdlg (hDlg);
+					values_from_portsdlg (hDlg, LOWORD(wParam));
 					inputdevice_updateconfig (NULL, &workprefs);
 					inputdevice_config_change ();
 					enable_for_portsdlg (hDlg);
