@@ -1174,6 +1174,7 @@ static uae_u32 REGPARAM2 unix_picasso_set_split_position(TrapContext *ctx)
     int pos = (uae_s16)trap_get_dreg(ctx, 0);
     trap_put_word(ctx, trap_get_areg(ctx, 0) + PSSO_BoardInfo_YSplit, pos);
     picasso_vidinfo[monid].splitypos = pos - 1;
+    picasso_vidinfo[monid].setsplitposition_called = 1;
     picasso_vidinfo[monid].full_refresh = 1;
     return 1;
 }
@@ -2676,7 +2677,8 @@ void restore_p96_finish(void)
             unix_rtg_overlay.rows = trap_get_word(NULL, unix_rtg_overlay.bitmap + 2);
             unix_rtg_overlay.vram = trap_get_long(NULL, unix_rtg_overlay.bitmap + 8);
         }
-        if (currprefs.rtg_vgascreensplit) {
+        // Older P96 never calls SetSplitPosition and leaves YSplit undefined
+        if (currprefs.rtg_vgascreensplit && vidinfo->setsplitposition_called) {
             vidinfo->splitypos = (uae_s16)trap_get_word(NULL,
                 unix_picasso_boardinfo + PSSO_BoardInfo_YSplit) - 1;
         }
@@ -2784,6 +2786,7 @@ uae_u8 *restore_p96(uae_u8 *src)
     unix_picasso_set_panning_init(state);
     state->Extent = state->Address + state->BytesPerRow * state->VirtualHeight;
     vidinfo->set_panning_called = (unix_p96_restored_flags & 4) != 0;
+    vidinfo->setsplitposition_called = (unix_p96_restored_flags & 256) != 0;
     vidinfo->full_refresh = 1;
     return src;
 }
@@ -2820,7 +2823,8 @@ uae_u8 *save_p96(size_t *len, uae_u8 *dstptr)
         (sprite->enabled ? 8 : 0) |
         (sprite->visible ? 16 : 0) |
         (unix_uaegfx_interrupt_enabled ? 32 : 0) |
-        64 | 128;
+        64 | 128 |
+        (vidinfo->setsplitposition_called ? 256 : 0);
 
     save_u32(2);
     save_u32(flags);
