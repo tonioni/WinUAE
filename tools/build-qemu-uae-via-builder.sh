@@ -17,7 +17,7 @@ Environment:
   WINUAE_QEMU_UAE_BUILDER_REVISION
                                  Commit for managed clones; local builder
                                  checkouts are used without changing them.
-  QEMU_UAE_QEMU_VERSION         QEMU release. Default: 11.1.3.
+  QEMU_UAE_QEMU_VERSION         QEMU release. Default: 11.1.4.
   WINUAE_QEMU_UAE_BUILDER_CLONE_DIR
                                  Clone destination. Defaults to
                                  <work-dir>/uae-ppc-plugin.
@@ -43,9 +43,9 @@ builder_fetch="${WINUAE_QEMU_UAE_BUILDER_FETCH:-1}"
 work_dir="${QEMU_UAE_WORK_DIR:-$(pwd)/qemu-uae-work}"
 clone_dir="${WINUAE_QEMU_UAE_BUILDER_CLONE_DIR:-${work_dir}/uae-ppc-plugin}"
 tarball="${WINUAE_QEMU_UAE_QEMU_TARBALL:-}"
-builder_revision="${WINUAE_QEMU_UAE_BUILDER_REVISION:-3047b78acb4f33737a06a57392d472356fe57ac7}"
+builder_revision="${WINUAE_QEMU_UAE_BUILDER_REVISION:-33b95a6fd7a47a97cc885f917f51c53041e886cb}"
 managed_builder=0
-export QEMU_UAE_QEMU_VERSION="${QEMU_UAE_QEMU_VERSION:-11.1.3}"
+export QEMU_UAE_QEMU_VERSION="${QEMU_UAE_QEMU_VERSION:-11.1.4}"
 
 builder_script() {
     printf '%s/build-qemu-uae-plugin.sh' "$1"
