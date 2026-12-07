@@ -178,7 +178,7 @@ int openser(const TCHAR *sername)
 	if (!_tcsnicmp(sername, _T("TCP:"), 4)) {
 		return opentcp(sername + 4);
 	}
-	serial_fd = open(sername, O_RDWR | O_NOCTTY | O_NONBLOCK);
+	serial_fd = open(sername, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CREAT, 0644);
 	if (serial_fd < 0) {
 		write_log(_T("SERIAL: failed to open '%s': %s\n"), sername, strerror(errno));
 		return 0;
