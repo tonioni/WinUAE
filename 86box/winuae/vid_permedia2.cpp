@@ -343,6 +343,25 @@ static uint8_t permedia2_in(uint16_t addr, void *p)
 	return svga_in(addr, svga);
 }
 
+/* Pel panning (AR13) as in the PCem version: the 15/16 bit modes pan by one
+   pixel, the 24 bit modes by bytes. */
+static void permedia2_adjust_panning(svga_t *svga)
+{
+	int pan = svga->attrregs[0x13] & 7;
+
+	switch (svga->bpp)
+	{
+		case 15:
+		case 16:
+			svga->scrollcache = (pan & 4) ? 1 : 0;
+			break;
+		case 24:
+			svga->scrollcache = 0;
+			svga->panning_src = pan >> 1;
+			break;
+	}
+}
+
 static void permedia2_recalctimings(svga_t *svga)
 {
 	permedia2_t *permedia2 = (permedia2_t *)svga->priv;
@@ -2242,6 +2261,7 @@ static void *permedia2_init(const device_t *info)
 	permedia2->pci_regs[0x3f] = 0xff;
 
 	svga->vsync_callback = permedia2_vblank_start;
+	svga->adjust_panning = permedia2_adjust_panning;
 	/* 0x3c6 is the SDAC's command register, the pixel mask stays open */
 	svga->dac_mask = 0xff;
 

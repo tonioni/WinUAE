@@ -1498,6 +1498,33 @@ svga_do_render(svga_t *svga)
     }
 }
 
+#ifdef UAE
+/* The renderers that show each pixel twice. There AR13 counts dot clocks as
+   on a VGA, which the panning above handles. */
+static int
+svga_render_doubled(const svga_t *svga)
+{
+    return (svga->render == svga_render_8bpp_lowres) || (svga->render == svga_render_8bpp_lowres_fb) ||
+           (svga->render == svga_render_8bpp_tseng_lowres) || (svga->render == svga_render_15bpp_lowres) ||
+           (svga->render == svga_render_15bpp_mix_lowres) || (svga->render == svga_render_16bpp_lowres) ||
+           (svga->render == svga_render_24bpp_lowres) || (svga->render == svga_render_32bpp_lowres);
+}
+
+/* Lets the chip correct the pel panning worked out above. Returns the bytes
+   to add to the display start address. */
+static int
+svga_chip_panning(svga_t *svga)
+{
+    if (!svga->adjust_panning || !(svga->gdcreg[6] & 1) || svga_render_doubled(svga))
+        return 0;
+    svga->half_pixel  = 0;
+    svga->panning_src = 0;
+    svga->adjust_panning(svga);
+    svga->x_add = svga->left_overscan - svga->scrollcache;
+    return svga->panning_src;
+}
+#endif
+
 void
 svga_poll(void *priv)
 {
@@ -1629,6 +1656,9 @@ svga_poll(void *priv)
                     svga->scrollcache <<= 1;
 
                 svga->x_add = svga->left_overscan - svga->scrollcache;
+#ifdef UAE
+                svga_chip_panning(svga);
+#endif
             }
         }
 
@@ -1827,6 +1857,14 @@ svga_poll(void *priv)
 
                 svga->x_add = svga->left_overscan - svga->scrollcache;
             }
+#ifdef UAE
+            if (!svga->border_override) {
+                int src = svga_chip_panning(svga);
+
+                svga->memaddr += src;
+                svga->memaddr_backup += src;
+            }
+#endif
 
             svga->linecountff = 0;
 
