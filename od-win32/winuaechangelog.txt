@@ -1,4 +1,12 @@
 
+Beta 27:
+
+- Fixed MIDI IN device name matching (b15)
+- b25 superhires borderblank fix still missed one condition. Marvin's Marvellous Adventure left edge glitch is gone again and Diggers left edge glitch is still correctly visible.
+- Added workaround for older configuration files which had manual scaling values set to all zero (not negative), they badly affected some filter modes.
+- 86box RTG board horizontal scrolling fix (SR). Some less common boards might still not work fully, will be fixed after 6.1.0.
+- CV64 (non-3D) monitor switcher fix.
+
 Beta 26:
 
 - Beta tags removed.
