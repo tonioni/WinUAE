@@ -1,0 +1,4 @@
+# Scripts run by sh, bash and python under Unix, also from a Windows checkout
+# used through WSL: keep LF line endings regardless of core.autocrlf.
+*.sh text eol=lf
+*.py text eol=lf

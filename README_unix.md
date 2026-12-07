@@ -108,24 +108,21 @@ cmake -S . -B /tmp/winuae_cmake_build \
 
 ### Debian/Ubuntu
 
+Debian 13 or Ubuntu 25.04 and newer have SDL3. Everything a default build
+uses, including the Qt frontend, ALSA MIDI and the bundled PPC plugin
+(built with meson and GLib from the fetched `uae-ppc-plugin` builder):
+
 ```sh
 sudo apt update
-sudo apt install build-essential cmake pkg-config zlib1g-dev libsdl3-dev \
+sudo apt install build-essential cmake pkg-config git curl ca-certificates \
+  patch xz-utils 7zip zlib1g-dev libsdl3-dev qt6-base-dev libasound2-dev \
   libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
-  libswresample-dev
+  libswresample-dev libflac-dev libpng-dev libpcap-dev libfreetype-dev \
+  libgl-dev libglib2.0-dev libfdt-dev meson ninja-build python3 python3-venv
 ```
 
-For the Qt frontend:
-
-```sh
-sudo apt install qt6-base-dev
-```
-
-For native ALSA MIDI support:
-
-```sh
-sudo apt install libasound2-dev
-```
+Under WSL2, build from a checkout in the Linux file system (`~/...`), not
+from `/mnt/c`: it is much faster there.
 
 ### Fedora
 

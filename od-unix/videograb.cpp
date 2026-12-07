@@ -1431,9 +1431,14 @@ static bool get_camera_videograb(long **buffer, int *width, int *height)
         return true;
     }
 
-    const SDL_CameraPermissionState permission =
-        SDL_GetCameraPermissionState(camera);
-    if (permission == SDL_CAMERA_PERMISSION_STATE_DENIED) {
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    const bool denied =
+        SDL_GetCameraPermissionState(camera) == SDL_CAMERA_PERMISSION_STATE_DENIED;
+#else
+    /* SDL 3.2 returns an int: -1 denied, 0 pending, 1 approved */
+    const bool denied = SDL_GetCameraPermissionState(camera) < 0;
+#endif
+    if (denied) {
         if (!camera_permission_denied_logged) {
             write_log(_T("VIDEOGRAB: camera permission denied\n"));
             camera_permission_denied_logged = true;
