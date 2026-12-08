@@ -28,6 +28,6 @@
 #define GETBDM(x) (((x) - ((x / 10000) * 10000)) / 100)
 #define GETBDD(x) ((x) % 100)
 
-#define WINUAEDATE MAKEBD(2026, 12, 7)
+#define WINUAEDATE MAKEBD(2026, 12, 8)
 
 #endif

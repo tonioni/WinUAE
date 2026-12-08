@@ -1798,6 +1798,16 @@ static int getmidideviceid(int index, bool midiout)
 	if (index < 0) {
 		return index;
 	}
+	struct midiportinfo *mi = NULL;
+	for (int k = 0; k < MAX_MIDI_PORTS; k++) {
+		mi = midiout ? midioutportinfo[k] : midiinportinfo[k];
+		if (mi == NULL) {
+			return index;
+		}
+		if (mi->devid == index) {
+			break;
+		}
+	}
 
 	int max = midiout ? midiOutGetNumDevs() : midiInGetNumDevs();
 	write_log("total devices %d\n", max);
@@ -1821,7 +1831,6 @@ static int getmidideviceid(int index, bool midiout)
 			}
 			if (res == MMSYSERR_NOERROR) {
 				int retid = -1;
-				struct midiportinfo *mi = midiout ? midioutportinfo[index + 1] : midiinportinfo[index];
 				bool matchid = mi->mid == mid && mi->pid == pid;
 				write_log(_T("device %d/%d:'%s':%d:%d\n"), i, max, name, mid, pid);
 				if (mi->name) {
