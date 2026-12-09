@@ -119,37 +119,39 @@ STYLE DS_LOCALEDIT | DS_SETFONT | DS_3DLOOK | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTEXTHELP
 FONT 8, "MS Sans Serif", 0, 0, 0x1
 BEGIN
-    GROUPBOX        "System ROM Settings",IDC_STATIC,0,5,394,89
-    LTEXT           "Main ROM file:",IDC_ROMTEXT,14,18,263,10
-    COMBOBOX        IDC_ROMFILE,12,30,361,75,CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON      "...",IDC_KICKCHOOSER,376,30,10,15
-    LTEXT           "Extended ROM file:",IDC_ROMFILE2TEXT,14,47,263,10
-    COMBOBOX        IDC_ROMFILE2,12,59,361,75,CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON      "...",IDC_ROMCHOOSER2,376,60,10,15
+    GROUPBOX        "System ROM Settings",IDC_STATIC,0,1,394,89
+    LTEXT           "Main ROM file:",IDC_ROMTEXT,14,14,263,10
+    COMBOBOX        IDC_ROMFILE,12,26,361,75,CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "...",IDC_KICKCHOOSER,376,26,10,15
+    LTEXT           "Extended ROM file:",IDC_ROMFILE2TEXT,14,43,263,10
+    COMBOBOX        IDC_ROMFILE2,12,55,361,75,CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "...",IDC_ROMCHOOSER2,376,56,10,15
     CONTROL         "MapROM emulation [] Creates a BlizKick-compatible memory area.",IDC_MAPROM,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,87,77,104,12
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,87,73,104,12
     CONTROL         "ShapeShifter support [] Patches the system ROM for ShapeShifter compatibility.",IDC_KICKSHIFTER,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,195,77,106,13
-    GROUPBOX        "Advanced Custom ROM Settings",IDC_STATIC,0,98,394,59
-    COMBOBOX        IDC_CUSTOMROMSELECT,12,115,135,75,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    RTEXT           "Address range",IDC_STATIC,158,115,54,15,SS_CENTERIMAGE
-    EDITTEXT        IDC_ROM_ADDRESS,219,115,79,13,ES_AUTOHSCROLL
-    EDITTEXT        IDC_ROM_ADDRESS2,306,115,79,13,ES_AUTOHSCROLL
-    EDITTEXT        IDC_CUSTOMROMFILE,12,135,361,12,ES_AUTOHSCROLL
-    PUSHBUTTON      "...",IDC_CUSTOMROMCHOOSER,376,132,10,15
-    GROUPBOX        "Miscellaneous",IDC_STATIC,0,162,395,109
-    LTEXT           "Cartridge ROM file:",IDC_FLASHTEXT2,12,177,265,10
-    COMBOBOX        IDC_CARTFILE,12,190,361,75,CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON      "...",IDC_CARTCHOOSER,376,190,10,15
-    LTEXT           "Flash RAM or A2286/A2386SX BIOS CMOS RAM file:",IDC_FLASHTEXT,12,207,265,10
-    EDITTEXT        IDC_FLASHFILE,12,219,361,12,ES_AUTOHSCROLL
-    PUSHBUTTON      "...",IDC_FLASHCHOOSER,376,218,10,15
-    LTEXT           "Real Time Clock file",IDC_STATIC,12,233,313,15,SS_CENTERIMAGE
-    EDITTEXT        IDC_RTCFILE,12,249,361,12,ES_AUTOHSCROLL
-    PUSHBUTTON      "...",IDC_RTCCHOOSER,376,248,10,15
-    GROUPBOX        "Advanced UAE expansion board/Boot ROM Settings",IDC_STATIC,0,274,395,36
-    COMBOBOX        IDC_UAEBOARD_TYPE,96,289,155,75,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    RTEXT           "Board type:",IDC_STATIC,20,287,67,15,SS_CENTERIMAGE
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,195,73,106,13
+    GROUPBOX        "Advanced Custom ROM Settings",IDC_STATIC,0,92,394,59
+    COMBOBOX        IDC_CUSTOMROMSELECT,12,109,135,75,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    RTEXT           "Address range",IDC_STATIC,158,109,54,15,SS_CENTERIMAGE
+    EDITTEXT        IDC_ROM_ADDRESS,219,109,79,13,ES_AUTOHSCROLL
+    EDITTEXT        IDC_ROM_ADDRESS2,306,109,79,13,ES_AUTOHSCROLL
+    EDITTEXT        IDC_CUSTOMROMFILE,12,129,361,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "...",IDC_CUSTOMROMCHOOSER,376,126,10,15
+    GROUPBOX        "Miscellaneous",IDC_STATIC,0,154,395,122
+    LTEXT           "Cartridge ROM file:",IDC_FLASHTEXT2,12,168,131,10
+    COMBOBOX        IDC_CARTFILE,12,181,361,75,CBS_DROPDOWNLIST | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "...",IDC_CARTCHOOSER,376,198,10,15
+    LTEXT           "Flash RAM or A2286/A2386SX BIOS CMOS RAM file:",IDC_FLASHTEXT,12,216,265,10
+    EDITTEXT        IDC_FLASHFILE,12,228,361,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "...",IDC_FLASHCHOOSER,376,227,10,15
+    LTEXT           "Real Time Clock file",IDC_STATIC,12,242,313,15,SS_CENTERIMAGE
+    EDITTEXT        IDC_RTCFILE,12,258,361,12,ES_AUTOHSCROLL
+    PUSHBUTTON      "...",IDC_RTCCHOOSER,376,257,10,15
+    GROUPBOX        "Advanced UAE expansion board/Boot ROM Settings",IDC_STATIC,0,279,395,37
+    COMBOBOX        IDC_UAEBOARD_TYPE,96,295,155,75,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    RTEXT           "Board type:",IDC_STATIC,20,293,67,15,SS_CENTERIMAGE
+    CONTROL         "Custom Cartridge ROM",IDC_CUSTOMCARTFILE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,219,166,167,12
+    EDITTEXT        IDC_CARTFILECUSTOM,13,199,361,12,ES_AUTOHSCROLL
 END
 
 IDD_DISPLAY DIALOGEX 0, 0, 396, 316
@@ -202,20 +204,22 @@ BEGIN
     CONTROL         "",IDC_DA_SLIDER,"msctls_trackbar32",TBS_AUTOTICKS | TBS_TOP | WS_TABSTOP,96,276,96,20
     EDITTEXT        IDC_DA_TEXT,205,280,56,12,ES_AUTOHSCROLL | ES_READONLY
     PUSHBUTTON      "Reset to defaults",IDC_DA_RESET,156,298,106,14
-    GROUPBOX        "Centering",IDC_STATIC,289,90,105,46
+    GROUPBOX        "Centering",IDC_STATIC,289,90,105,41
     CONTROL         "Horizontal",IDC_XCENTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,300,104,90,10
-    CONTROL         "Vertical",IDC_YCENTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,300,120,90,10
-    GROUPBOX        "Line mode",IDC_STATIC,290,138,104,81
-    CONTROL         "Single",IDC_LM_NORMAL,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_GROUP | WS_TABSTOP,299,152,90,10
-    CONTROL         "Double",IDC_LM_DOUBLED,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,165,90,10
-    CONTROL         "Scanlines",IDC_LM_SCANLINES,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,178,90,10
-    CONTROL         "Double, fields",IDC_LM_PDOUBLED2,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,191,90,10
-    CONTROL         "Double, fields+",IDC_LM_PDOUBLED3,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,204,90,10
-    GROUPBOX        "Interlaced line mode",IDC_STATIC,290,226,104,70
-    CONTROL         "Single",IDC_LM_INORMAL,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_GROUP | WS_TABSTOP,299,242,90,10
-    CONTROL         "Double, frames",IDC_LM_IDOUBLED,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,255,90,10
-    CONTROL         "Double, fields",IDC_LM_IDOUBLED2,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,268,90,10
-    CONTROL         "Double, fields+",IDC_LM_IDOUBLED3,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,281,90,10
+    CONTROL         "Vertical",IDC_YCENTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,300,117,90,10
+    GROUPBOX        "Line mode",IDC_STATIC,290,159,104,81
+    CONTROL         "Single",IDC_LM_NORMAL,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_GROUP | WS_TABSTOP,299,173,90,10
+    CONTROL         "Double",IDC_LM_DOUBLED,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,186,90,10
+    CONTROL         "Scanlines",IDC_LM_SCANLINES,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,199,90,10
+    CONTROL         "Double, fields",IDC_LM_PDOUBLED2,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,212,90,10
+    CONTROL         "Double, fields+",IDC_LM_PDOUBLED3,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,225,90,10
+    GROUPBOX        "Interlaced line mode",IDC_STATIC,290,242,104,70
+    CONTROL         "Single",IDC_LM_INORMAL,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_GROUP | WS_TABSTOP,299,258,90,10
+    CONTROL         "Double, frames",IDC_LM_IDOUBLED,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,271,90,10
+    CONTROL         "Double, fields",IDC_LM_IDOUBLED2,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,284,90,10
+    CONTROL         "Double, fields+",IDC_LM_IDOUBLED3,"Button",BS_AUTORADIOBUTTON | BS_LEFT | WS_TABSTOP,299,297,90,10
+    GROUPBOX        "Aspect ratio",IDC_STATIC,289,132,105,26
+    CONTROL         "Automatic integer scaling",IDC_RLMASPECT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,298,143,88,10
 END
 
 IDD_MEMORY DIALOGEX 0, 0, 396, 304
@@ -539,7 +543,8 @@ BEGIN
     COMBOBOX        IDC_DONGLELIST,58,292,232,130,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Serial status (RTS/CTS/DTR/DTE/CD)",IDC_SER_RTSCTSDTRDTECD,
                     "Button",BS_AUTOCHECKBOX | BS_VCENTER | WS_TABSTOP,25,192,149,12
-    CONTROL         "Serial status: Ring Indicator",IDC_SER_RI,"Button",BS_AUTOCHECKBOX | BS_VCENTER | WS_TABSTOP,182,192,202,12
+    CONTROL         "Serial status: Ring Indicator",IDC_SER_RI,"Button",BS_AUTOCHECKBOX | BS_VCENTER | WS_TABSTOP,182,192,106,12
+    CONTROL         "CR/LF conversion",IDC_SER_CRLF,"Button",BS_AUTOCHECKBOX | BS_VCENTER | WS_TABSTOP,292,192,96,12
 END
 
 IDD_GAMEPORTS DIALOGEX 0, 0, 396, 316
@@ -779,7 +784,7 @@ BEGIN
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,23,150,10
     CONTROL         "Wait for Blitter [] Compatibility hack for programs that don't wait for the blitter correctly, causing graphics corruption if CPU is too fast.",IDC_BLITWAIT,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,234,35,150,10
-    LTEXT           "Monitor sync source:",IDC_STATIC,242,96,101,9
+    LTEXT           "Monitor sync / positioning mode:",IDC_STATIC,242,96,101,9
     COMBOBOX        IDC_CS_HVCSYNC,237,108,147,75,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Video port display hardware:",IDC_STATIC,241,123,117,15,SS_CENTERIMAGE
     COMBOBOX        IDC_MONITOREMU,237,141,147,65,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -973,24 +978,28 @@ BEGIN
     RTEXT           "Vert. position:",-1,5,149,81,10,SS_CENTERIMAGE
     CONTROL         "Slider1",IDC_FILTERVO,"msctls_trackbar32",TBS_AUTOTICKS | TBS_TOP | WS_TABSTOP,147,143,151,19
     EDITTEXT        IDC_FILTERVOV,316,145,42,12,ES_CENTER
-    GROUPBOX        "Aspect Ratio Correction",-1,1,173,144,89
+    GROUPBOX        "Aspect Ratio Correction",-1,1,173,144,104
     COMBOBOX        IDC_FILTERASPECT,14,187,99,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Keep autoscale aspect",IDC_FILTERKEEPAUTOSCALEASPECT,
                     "Button",BS_AUTOCHECKBOX | BS_LEFT | WS_GROUP | WS_TABSTOP,14,205,126,11
-    CONTROL         "Keep aspect ratio",IDC_FILTERKEEPASPECT,"Button",BS_AUTOCHECKBOX | BS_LEFT | WS_GROUP | WS_TABSTOP,14,218,126,11
-    COMBOBOX        IDC_FILTERASPECT2,14,244,99,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX        "Extra Settings",-1,154,173,240,89
+    CONTROL         "Pixel aspect ratio adjustment",IDC_FILTERKEEPASPECT,
+                    "Button",BS_AUTOCHECKBOX | BS_LEFT | WS_GROUP | WS_TABSTOP,14,245,126,11
+    COMBOBOX        IDC_FILTERASPECT2,14,258,99,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX        "Extra Settings",-1,154,173,240,103
     COMBOBOX        IDC_FILTERXTRA,177,193,138,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
     COMBOBOX        IDC_FILTERSLR,327,193,41,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
     CONTROL         "Slider1",IDC_FILTERXL,"msctls_trackbar32",TBS_AUTOTICKS | TBS_TOP | WS_TABSTOP,179,216,141,19
     EDITTEXT        IDC_FILTERXLV,327,218,41,12,ES_CENTER | ES_READONLY
-    GROUPBOX        "Presets",-1,1,266,393,36
-    COMBOBOX        IDC_FILTERPRESETS,13,281,183,150,CBS_DROPDOWN | CBS_SORT | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON      "Load",IDC_FILTERPRESETLOAD,205,280,55,14
-    PUSHBUTTON      "Save",IDC_FILTERPRESETSAVE,265,280,55,14
-    PUSHBUTTON      "Delete",IDC_FILTERPRESETDELETE,325,280,55,14
+    GROUPBOX        "Presets",-1,1,279,393,36
+    COMBOBOX        IDC_FILTERPRESETS,13,294,183,150,CBS_DROPDOWN | CBS_SORT | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "Load",IDC_FILTERPRESETLOAD,205,293,55,14
+    PUSHBUTTON      "Save",IDC_FILTERPRESETSAVE,265,293,55,14
+    PUSHBUTTON      "Delete",IDC_FILTERPRESETDELETE,325,293,55,14
     CONTROL         "Always stretch NTSC mode [] NTSC modes are strecthed to match PAL mode",IDC_SCALENTSC,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,231,125,10
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,219,125,10
+    CONTROL         "Blank filtered region borders",IDC_FILTERBLANKING,
+                    "Button",BS_AUTOCHECKBOX | BS_LEFT | WS_GROUP | WS_TABSTOP,177,245,126,11
+    CONTROL         "Always stretch PAL as NTSC",IDC_SCALENTSCPAL,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,14,232,125,10
 END
 
 IDD_HARDDRIVE DIALOGEX 0, 0, 397, 208
@@ -1270,32 +1279,35 @@ BEGIN
     CONTROL         "",IDC_P96MEM,"msctls_trackbar32",TBS_AUTOTICKS | TBS_TOP | WS_TABSTOP,88,94,103,20
     EDITTEXT        IDC_P96RAM,201,97,40,12,ES_CENTER | ES_READONLY
     CONTROL         "Scale if smaller than display size setting",IDC_RTG_SCALE,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,25,130,162,10
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,130,162,10
     CONTROL         "Always scale in windowed mode",IDC_RTG_SCALE_ALLOW,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,25,143,162,10
-    CONTROL         "Always center",IDC_RTG_CENTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,25,156,162,10
-    CONTROL         "Integer scaling",IDC_RTG_INTEGERSCALE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,25,169,161,10
-    CONTROL         "Multithreaded",IDC_RTG_THREAD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,195,143,96,10
-    CONTROL         "Hardware sprite emulation",IDC_RTG_HWSPRITE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,195,156,96,10
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,143,162,10
+    CONTROL         "Always center",IDC_RTG_CENTER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,156,162,10
+    CONTROL         "Integer scaling",IDC_RTG_INTEGERSCALE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,169,161,10
+    CONTROL         "Multithreaded",IDC_RTG_THREAD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,181,143,96,10
+    CONTROL         "Hardware sprite emulation",IDC_RTG_HWSPRITE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,181,156,96,10
     CONTROL         "Hardware vertical blank interrupt",IDC_RTG_VBINTERRUPT,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,195,169,129,10
-    CTEXT           "Color modes:",IDC_STATIC,295,81,83,10,SS_CENTERIMAGE
-    COMBOBOX        IDC_RTG_8BIT,296,96,82,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    COMBOBOX        IDC_RTG_16BIT,296,113,82,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    COMBOBOX        IDC_RTG_24BIT,296,131,82,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    COMBOBOX        IDC_RTG_32BIT,296,148,82,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    COMBOBOX        IDC_RTG_DISPLAYSELECT,11,188,371,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,181,169,114,10
+    CTEXT           "Color modes:",IDC_STATIC,295,100,83,10,SS_CENTERIMAGE
+    COMBOBOX        IDC_RTG_8BIT,296,115,82,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    COMBOBOX        IDC_RTG_16BIT,296,132,82,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    COMBOBOX        IDC_RTG_24BIT,296,150,82,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    COMBOBOX        IDC_RTG_32BIT,296,167,82,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    COMBOBOX        IDC_RTG_DISPLAYSELECT,11,197,371,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
     CTEXT           "Refresh rate:",IDC_STATIC,30,212,83,10,SS_CENTERIMAGE
     COMBOBOX        IDC_RTG_VBLANKRATE,29,227,84,150,CBS_DROPDOWN | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
     CTEXT           "Buffer mode:",IDC_STATIC,154,212,83,10,SS_CENTERIMAGE
     COMBOBOX        IDC_RTG_BUFFERCNT,153,227,84,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
     CTEXT           "Aspect ratio:",IDC_STATIC,282,212,83,10,SS_CENTERIMAGE
     COMBOBOX        IDC_RTG_SCALE_ASPECTRATIO,282,227,84,150,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
-    CONTROL         "Native/RTG autoswitch",IDC_RTG_SWITCHER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,195,130,95,10
+    CONTROL         "Native/RTG autoswitch",IDC_RTG_SWITCHER,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,181,130,95,10
     COMBOBOX        IDC_MONITOREMU_ACTIVEMON,316,37,65,65,CBS_DROPDOWNLIST | NOT WS_VISIBLE | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Active output:",IDC_STATIC,249,37,62,10,NOT WS_VISIBLE,WS_EX_RIGHT
     CONTROL         "Override initial native chipset display",IDC_RTG_INITIAL_MONITOR,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,249,63,131,10
+    CONTROL         "Scale if non-square pixels",IDC_RTG_NONSQUAREPIXELS,
+                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,182,161,10
+    CONTROL         "Visible display",IDC_ACTIVATEMONITOR,"Button",BS_AUTOCHECKBOX | BS_PUSHLIKE | BS_FLAT,296,77,83,14
 END
 
 IDD_INPUTMAP DIALOGEX 0, 0, 421, 293
@@ -1447,8 +1459,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 6,0,3,0
- PRODUCTVERSION 6,0,3,0
+ FILEVERSION 6,1,0,0
+ PRODUCTVERSION 6,1,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -1464,12 +1476,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "FileDescription", "WinUAE"
-            VALUE "FileVersion", "6.0.3.0"
+            VALUE "FileVersion", "6.1.0.0"
             VALUE "InternalName", "WinUAE"
-            VALUE "LegalCopyright", "© 1996-2026 under the GNU Public License (GPL)"
+            VALUE "LegalCopyright", "Â© 1996-2026 under the GNU Public License (GPL)"
             VALUE "OriginalFilename", "WinUAE.exe"
             VALUE "ProductName", "WinUAE"
-            VALUE "ProductVersion", "6.0.3.0"
+            VALUE "ProductVersion", "6.1.0.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -1509,6 +1521,12 @@ BEGIN
         BEGIN
             MENUITEM "Eject",                       ID_ST_CDEJECTALL
             MENUITEM "CD",                          ID_ST_CD0
+        END
+        POPUP "Displays"
+        BEGIN
+            MENUITEM "Chipset",                     ID_ST_DISPLAYS_CHIPSET
+            MENUITEM "Next display",                ID_ST_MONITORS_NEXTDISPLAY
+            MENUITEM "Previous display",            ID_ST_MONITORS_PREVIOUSDISPLAY
         END
         MENUITEM "Reset",                       ID_ST_RESET
         MENUITEM "Help",                        ID_ST_HELP
@@ -1566,7 +1584,6 @@ BEGIN
     END
 END
 
-
 /////////////////////////////////////////////////////////////////////////////
 //
 // DESIGNINFO
@@ -1581,7 +1598,6 @@ BEGIN
 
     IDD_KICKSTART, DIALOG
     BEGIN
-        BOTTOMMARGIN, 310
     END
 
     IDD_DISPLAY, DIALOG
@@ -1860,7 +1876,7 @@ BEGIN
     IDS_SELECTFILESYSROOT   "Please select the root directory of the file system..."
     IDS_DEFAULTMIDIOUT      "Default MIDI-Out Device"
     IDS_CONTRIBUTORS1       "Bernd Schmidt - The Grand-Master\nSam Jordan - Custom-chip, floppy-DMA, etc.\nMathias Ortmann - Original WinUAE Main Guy, BSD Socket support\nBrian King - Picasso96 Support, Integrated GUI for WinUAE, previous WinUAE Main Guy\nToni Wilen - Core updates, WinUAE Main Guy\nGustavo Goedert/Peter Remmers/Michael Sontheimer/Tomi Hakala/Tim Gunn/Nemo Pohle - DOS Port Stuff\nSamuel Devulder/Olaf Barthel/Sam Jordan - Amiga Ports\nKrister Bergman - XFree86 and OS/2 Port\nA. Blanchard/Ernesto Corvi - MacOS Port\nChristian Bauer - BeOS Port\nIan Stephenson - NextStep Port\nPeter Teichmann - Acorn/RiscOS Port\nStefan Reinauer - ZorroII/III AutoConfig, Serial Support\nChristian Schmitt/Chris Hames - Serial Support\nHerman ten Brugge - 68020/68881 Emulation Code\nTauno Taipaleenmaki - Various UAE-Control/UAE-Library Support\nBrett Eden/Tim Gunn/Paolo Besser/Nemo Pohle - Various Docs and Web-Sites\nGeorg Veichtlbauer - Help File coordinator, German GUI\nFulvio Leonardi - Italian translator for WinUAE\n"
-    IDS_CONTRIBUTORS2       "Arnljot Arntsen, Bill Panagouleas, Cloanto, Zak Jennings - Hardware support\nSpecial thanks to Alexander Kneer and Tobias Abt (The Picasso96 Team)\nSteven Weiser  - Postscript printing emulation idea and testing.\nPéter Tóth /Balázs Rátkai/Iván Herczeg/András Arató - Hungarian translation.\nKarsten Bock, Gavin Fance, Dirk Trowe and Christian Schindler - Freezer cartridge hardware support.\nMikko Nieminen - Demo compatibility testing.\nArabuusimiehet - [This information is on a need-to-know basis].\nRoss - Chipset torture test programs.\n"
+    IDS_CONTRIBUTORS2       "Arnljot Arntsen, Bill Panagouleas, Cloanto, Zak Jennings - Hardware support\nSpecial thanks to Alexander Kneer and Tobias Abt (The Picasso96 Team)\nSteven Weiser  - Postscript printing emulation idea and testing.\nPÃ©ter TÃ³th /BalÃ¡zs RÃ¡tkai/IvÃ¡n Herczeg/AndrÃ¡s AratÃ³ - Hungarian translation.\nKarsten Bock, Gavin Fance, Dirk Trowe and Christian Schindler - Freezer cartridge hardware support.\nMikko Nieminen - Demo compatibility testing.\nArabuusimiehet - [This information is on a need-to-know basis].\nRoss - Chipset torture test programs.\n"
     IDS_INVALIDPRTPORT      "The printer you have in this configuration is not valid on this machine.\n"
     IDS_RESTOREUSS          "Restore a WinUAE snapshot file"
     IDS_USS                 "WinUAE snapshot files"
@@ -2192,13 +2208,26 @@ BEGIN
     IDS_SCREEN_NATIVELACE   "Native (Interlaced)"
     IDS_PORT_AUTOFIRE_TOGGLENOAF "No autofire (toggle)"
     IDS_DEFAULT_WINUAECUSTOM "Custom"
-    IDS_SYNCMODE_COMBINED   "Combined"
-    IDS_SYNCMODE_CSYNC      "Composite Sync"
-    IDS_SYNCMODE_HVSYNC     "H/V Sync"
+    IDS_SYNCMODE_COMBINED   "Combined + Blanking"
+    IDS_SYNCMODE_CSYNC      "Composite Sync + Blanking"
+    IDS_SYNCMODE_HVSYNC     "H/V Sync + Blanking"
     IDS_MEMINFO             "Configured 32-bit address space: %dM, reserved: %dM, Z3 available: %dM (UAE), %dM (Real)"
     IDS_INPUTINVERT         "Invert"
     IDS_BOARDTYPE           "Type"
     IDS_BOARDNAME           "Name"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_DISPLAY_OPTIMIZATION_FULL "Full"
+    IDS_DISPLAY_OPTIMIZATION_PARTIAL "Partial"
+    IDS_DISPLAY_OPTIMIZATION_NONE "None"
+    IDS_KEYBOARD_DISCONNECTED "Keyboard disconnected"
+    IDS_KEYBOARD_HIGHLEVEL  "UAE High level emulation"
+    IDS_SYNCMODE_COMBINED2  "Combined + Sync"
+    IDS_SYNCMODE_CSYNC2     "Composite Sync + Sync"
+    IDS_SYNCMODE_HVSYNC2    "H/V Sync + Sync"
+    IDS_PRINTER_PRINT_TO_FILE "Print to file"
 END
 
 STRINGTABLE
@@ -2235,15 +2264,6 @@ BEGIN
     IDS_MISCLISTITEMS6      "Force hard reset if CPU halted\nA600/A1200/A4000 IDE scsi.device disable\nWarp mode reset\nGUI gamepad control\nDefault on screen keyboard (Pad button 4)\n"
     IDS_CHOOSE_AUDIO_CODEC  "Choose Audio Codec"
     IDS_CHOOSE_VIDEO_CODEC  "Choose Video Codec"
-END
-
-STRINGTABLE
-BEGIN
-    IDS_DISPLAY_OPTIMIZATION_FULL "Full"
-    IDS_DISPLAY_OPTIMIZATION_PARTIAL "Partial"
-    IDS_DISPLAY_OPTIMIZATION_NONE "None"
-    IDS_KEYBOARD_DISCONNECTED "Keyboard disconnected"
-    IDS_KEYBOARD_HIGHLEVEL  "UAE High level emulation"
 END
 
 #endif    // English (United Kingdom) resources
