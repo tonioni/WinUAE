@@ -643,6 +643,9 @@
     <ClCompile Include="..\..\archivers\chd\flac.cpp">
       <Filter>unpackers\chd</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\scsinet.cpp">
+      <Filter>common</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\scsitape.cpp">
       <Filter>common</Filter>
     </ClCompile>

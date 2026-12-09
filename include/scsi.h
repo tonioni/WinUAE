@@ -26,6 +26,8 @@ struct scsi_data_tape
 	bool last_filemark;
 };
 
+struct scsi_data_net;
+
 struct scsi_data
 {
 	int id;
@@ -50,6 +52,7 @@ struct scsi_data
 	struct hd_hardfiledata *hdhfd;
 	struct hardfiledata *hfd;
 	struct scsi_data_tape *tape;
+	struct scsi_data_net *net;
 	int device_type;
 	int nativescsiunit;
 	int cd_emu_unit;
@@ -63,6 +66,7 @@ extern struct scsi_data *scsi_alloc_hd(int, struct hd_hardfiledata*, int);
 extern struct scsi_data *scsi_alloc_cd(int, int, bool, int);
 extern struct scsi_data *scsi_alloc_tape(int id, const TCHAR *tape_directory, bool readonly, int);
 extern struct scsi_data *scsi_alloc_native(int, int);
+extern struct scsi_data *scsi_alloc_net(int id, const TCHAR *name, int);
 extern void scsi_free(struct scsi_data*);
 extern void scsi_reset(void);
 
@@ -79,6 +83,11 @@ extern int scsi_hd_emulate(struct hardfiledata *hfd, struct hd_hardfiledata *hdh
 extern int scsi_tape_emulate(struct scsi_data_tape *sd, uae_u8 *cmdbuf, int scsi_cmd_len,
 		uae_u8 *scsi_data, int *data_len, uae_u8 *r, int *reply_len, uae_u8 *s, int *sense_len);
 extern bool scsi_emulate_analyze (struct scsi_data*);
+extern int scsi_net_emulate(struct scsi_data_net *sn, uae_u8 *cmdbuf, int scsi_cmd_len,
+		uae_u8 *scsi_data, int *data_len, uae_u8 *r, int *reply_len, uae_u8 *s, int *sense_len);
+extern bool scsi_net_analyze(const uae_u8 *cmd, int *data_len, int *direction);
+extern struct scsi_data_net *net_alloc(int unitnum, const TCHAR *name);
+extern void net_free(struct scsi_data_net*);
 
 extern bool tape_get_info (int, struct device_info*);
 extern struct scsi_data_tape *tape_alloc (int unitnum, const TCHAR *tape_directory, bool readonly);
@@ -89,6 +98,7 @@ int add_scsi_device(struct scsi_data **sd, int ch, struct uaedev_config_info *ci
 int add_scsi_hd (struct scsi_data **sd, int ch, struct hd_hardfiledata *hfd, struct uaedev_config_info *ci);
 int add_scsi_cd (struct scsi_data **sd, int ch, int unitnum);
 int add_scsi_tape (struct scsi_data **sd, int ch, const TCHAR *tape_directory, bool readonly);
+int add_scsi_net(struct scsi_data **sd, int ch, const TCHAR *name);
 void free_scsi (struct scsi_data *sd);
 bool tape_can_write(const TCHAR *tape_directory);
 

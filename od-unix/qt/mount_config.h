@@ -32,3 +32,4 @@ QString serializeWinUaeQtUaehfDirectoryMountValue(const WinUaeQtMountEntry &entr
 QString serializeWinUaeQtUaehfHardfileMountValue(const WinUaeQtMountEntry &entry);
 QString serializeWinUaeQtUaehfCdMountValue(const WinUaeQtMountEntry &entry);
 QString serializeWinUaeQtUaehfTapeMountValue(const WinUaeQtMountEntry &entry);
+QString serializeWinUaeQtUaehfNetMountValue(const WinUaeQtMountEntry &entry);
