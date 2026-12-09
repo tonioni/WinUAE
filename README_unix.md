@@ -476,6 +476,8 @@ The Unix serial backend follows the same target-prefixed config style as Windows
 
 `TCP:host:port`, `TCP://host:port`, and `TCP:port` are accepted. Add `/wait` to delay startup until a client connects, for example `TCP://0.0.0.0:1234/wait`. Connect locally with `telnet 127.0.0.1 1234` or `nc 127.0.0.1 1234`.
 
+A path to a file or a named pipe takes the serial output as it is, for example `-s unix.serial_port=/tmp/serial.txt` for a log. A missing file is created; the output is appended and nothing is read from it.
+
 ## GDB debugging
 
 The optional GDB remote server uses the existing debugger and is disabled

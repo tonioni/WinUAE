@@ -7,6 +7,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <termios.h>
 
 #include "custom.h"
@@ -32,6 +33,8 @@ static bool telnet_iac;
 static int telnet_skip;
 static struct termios saved_tios;
 static bool saved_tios_valid;
+// a regular file only takes the output, appended
+static bool serial_to_file;
 
 static void set_nonblock(int fd)
 {
@@ -45,6 +48,10 @@ static bool configure_serial_fd(int baud)
 {
 	if (serial_fd < 0) {
 		return false;
+	}
+	// a file or pipe takes the bytes as they are, it has no line settings
+	if (!isatty(serial_fd)) {
+		return true;
 	}
 	struct termios tios;
 	if (tcgetattr(serial_fd, &tios) < 0) {
@@ -171,10 +178,15 @@ int openser(const TCHAR *sername)
 	if (!_tcsnicmp(sername, _T("TCP:"), 4)) {
 		return opentcp(sername + 4);
 	}
-	serial_fd = open(sername, O_RDWR | O_NOCTTY | O_NONBLOCK);
+	serial_fd = open(sername, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CREAT, 0644);
 	if (serial_fd < 0) {
 		write_log(_T("SERIAL: failed to open '%s': %s\n"), sername, strerror(errno));
 		return 0;
+	}
+	struct stat st;
+	if (fstat(serial_fd, &st) == 0 && S_ISREG(st.st_mode)) {
+		lseek(serial_fd, 0, SEEK_END);
+		serial_to_file = true;
 	}
 	if (!configure_serial_fd(9600)) {
 		close_fd(&serial_fd);
@@ -198,6 +210,7 @@ void closeser(void)
 	close_fd(&conn_fd);
 	close_fd(&listen_fd);
 	tcpserial = false;
+	serial_to_file = false;
 	output_size = 0;
 	saved_tios_valid = false;
 }
@@ -229,7 +242,7 @@ static int serial_read_byte(int *out)
 		return 1;
 	}
 #endif
-	if (serial_fd < 0) {
+	if (serial_fd < 0 || serial_to_file) {
 		return 0;
 	}
 	unsigned char c;
@@ -301,7 +314,7 @@ int readseravail(bool *breakcond)
 		return ismidibyte();
 	}
 #endif
-	if (serial_fd < 0 || !currprefs.use_serial) {
+	if (serial_fd < 0 || serial_to_file || !currprefs.use_serial) {
 		return 0;
 	}
 	int pending = 0;
