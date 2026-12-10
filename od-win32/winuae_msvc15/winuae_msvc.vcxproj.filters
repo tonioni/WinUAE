@@ -421,6 +421,9 @@
     <ClCompile Include="..\..\native2amiga.cpp">
       <Filter>common</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\a4092.cpp">
+      <Filter>common</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\ncr_scsi.cpp">
       <Filter>common</Filter>
     </ClCompile>

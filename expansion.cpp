@@ -5635,6 +5635,12 @@ const struct expansionromtype expansionroms[] = {
 		0, 0, 0, false, NULL,
 		true, 0, a4091_settings
 	},
+	{
+		_T("a4092"), _T("A4092"), _T("SCSI.me"),
+		NULL, ncr710_a4092_autoconfig_init, NULL, a4092_add_scsi_unit, ROMTYPE_A4092, 0, 0, BOARD_AUTOCONFIG_Z3, false,
+		NULL, 0,
+		false, EXPANSIONTYPE_SCSI
+	},
 #endif
 	{
 		_T("comspec"), _T("SA series"), _T("Comspec Communications"),
