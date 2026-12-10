@@ -13,6 +13,11 @@ void pcmcia_eject(struct uae_prefs *p);
 void pcmcia_reinsert(struct uae_prefs*);
 bool pcmcia_disk_reinsert(struct uae_prefs *p, struct uaedev_config_info *uci, bool ejectonly);
 
+// uaelib function: remove or insert the PCMCIA card from the Amiga side
+#define GAYLE_PCMCIA_HOTPLUG_FN 120
+#define GAYLE_PCMCIA_HOTPLUG 0x50434d00 // "PCM\0", answer when supported
+uae_u32 gayle_pcmcia_hotplug(uae_u32 op);
+
 extern int gary_toenb; // non-existing memory access = bus error.
 extern int gary_timeout; // non-existing memory access = delay
 

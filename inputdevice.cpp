@@ -45,6 +45,7 @@
 #include "ar.h"
 #include "gui.h"
 #include "disk.h"
+#include "gayle.h"
 #include "sounddep/sound.h"
 #include "savestate.h"
 #ifdef ARCADIA
@@ -5036,6 +5037,12 @@ static bool inputdevice_handle_inputcode2(int monid, int code, int state, const 
 	case AKS_ECD0:
 		changed_prefs.cdslots[0].name[0] = 0;
 		changed_prefs.cdslots[0].inuse = false;
+		break;
+	case AKS_PCMCIA_INSERT:
+		gayle_pcmcia_hotplug(2);
+		break;
+	case AKS_PCMCIA_EJECT:
+		gayle_pcmcia_hotplug(1);
 		break;
 	case AKS_IRQ7:
 		IRQ_forced(7, -1);

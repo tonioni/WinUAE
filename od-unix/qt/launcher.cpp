@@ -291,7 +291,9 @@ static const WinUaeQtInputEventChoice inputEventChoices[] = {
     { "Toggle windowed/fullscreen", "SPC_TOGGLEFULLSCREEN" },
     { "Toggle mouse grab", "SPC_TOGGLEMOUSEGRAB" },
     { "Swap joystick ports", "SPC_SWAPJOYPORTS" },
-    { "Paste from host clipboard", "SPC_PASTE" }
+    { "Paste from host clipboard", "SPC_PASTE" },
+    { "Insert PCMCIA card", "SPC_PCMCIA_INSERT" },
+    { "Eject PCMCIA card", "SPC_PCMCIA_EJECT" }
 };
 
 struct WinUaeQtInputSlot {
