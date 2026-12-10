@@ -238,9 +238,11 @@ void device_add_reset_imm(DEVICE_INT p)
 int device_check_intrevector(int vector)
 {
 	for (int i = 0; i < device_intrevector_cnt; i++) {
-		int v = device_intrevectors[i](vector);
-		if (v >= 0) {
-			return v;
+		if (device_intrevectors_data[i] == vector) {
+			int v = device_intrevectors[i](vector);
+			if (v >= 0) {
+				return v;
+			}
 		}
 	}
 	return vector;
