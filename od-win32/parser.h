@@ -53,7 +53,8 @@ extern struct serparportinfo *comports[MAX_SERPAR_PORTS];
 extern struct serparportinfo *parports[MAX_SERPAR_PORTS];
 
 extern int enumserialports (void);
-extern int enummidiports (void);
+extern bool enummidiports(bool full);
+extern bool enummidiports_done(void);
 extern void sernametodev (TCHAR*);
 extern void serdevtoname (TCHAR*);
 

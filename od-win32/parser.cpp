@@ -1490,14 +1490,14 @@ int setbaud(int baud, int org_baud)
 	if(org_baud == 31400 && currprefs.host_midioutdev >= -1) {
 		/* MIDI baud-rate */
 #ifdef WITH_MIDIEMU
-		if (currprefs.host_midioutdev >= 0) {
-			TCHAR *name = midioutportinfo[currprefs.host_midioutdev]->name;
-			if (!_tcsncmp(name, _T("Munt "), 5)) {
-				midi_emu_open(name);
-				return 1;
-			}
+		if (currprefs.host_midioutdev >= MAX_MIDI_PORTS + 1) {
+			midi_emu_open(currprefs.host_midioutdev == MAX_MIDI_PORTS + 1 ? _T("MT_32") : _T("CM-32L"));
+			return 1;
 		}
 #endif
+		if (currprefs.host_midioutdev >= MAX_MIDI_PORTS) {
+			return 1;
+		}
 		if (!midi_ready) {
 			Midi_Open();
 		}
@@ -1809,6 +1809,10 @@ static int getmidideviceid(int index, bool midiout)
 		}
 	}
 
+	if (index >= MAX_MIDI_PORTS) {
+		return index;
+	}
+
 	int max = midiout ? midiOutGetNumDevs() : midiInGetNumDevs();
 	write_log("total devices %d\n", max);
 	for (int j = 0; j < 3; j++) {
@@ -1869,92 +1873,114 @@ int getmidiindeviceid(int index)
 	return getmidideviceid(index, false);
 }
 
-int enummidiports (void)
+static int midi_enumerated;
+
+bool enummidiports_done(void)
+{
+	return midi_enumerated >= 2;
+}
+
+bool enummidiports(bool full)
 {
 	MIDIOUTCAPS midiOutCaps;
 	MIDIINCAPS midiInCaps;
 	int i, j, num, total;
 	int innum, outnum;
-	
-	write_log(_T("MIDI port enumeration..\n"));
-	outnum = midiOutGetNumDevs();
-	innum = midiInGetNumDevs();
-	write_log (_T("IN=%d OUT=%d\n"), innum, outnum);
+	int level = full ? 2 : 1;
 
-	num = outnum;
-	for (i = 0; i < num + 1 && i < MAX_MIDI_PORTS - 1; i++) {
-		MMRESULT r = midiOutGetDevCaps ((UINT)(i - 1), &midiOutCaps, sizeof (midiOutCaps));
-		if (r != MMSYSERR_NOERROR) {
-			num = i;
-			break;
-		}
-		midioutportinfo[i] = xcalloc (struct midiportinfo, 1);
-		midioutportinfo[i]->name = my_strdup (midiOutCaps.szPname);
-		midioutportinfo[i]->devid = i - 1;
-		midioutportinfo[i]->mid = midiOutCaps.wMid;
-		midioutportinfo[i]->pid = midiOutCaps.wPid;
-		write_log (_T("MIDI OUT: %d:'%s' (%d/%d)\n"), midioutportinfo[i]->devid, midioutportinfo[i]->name, midiOutCaps.wMid, midiOutCaps.wPid);
+	if (midi_enumerated >= level) {
+		return false;
 	}
-	num++;
-	total = num;
-	for (i = 1; i < num; i++) {
-		for (j = i + 1; j < num; j++) {
-			if (_tcsicmp (midioutportinfo[i]->name, midioutportinfo[j]->name) > 0) {
-				struct midiportinfo *mi;
-				mi = midioutportinfo[i];
-				midioutportinfo[i] = midioutportinfo[j];
-				midioutportinfo[j] = mi;
+	midi_enumerated = level;
+	
+	total = num = 0;
+	if (full) {
+		write_log(_T("MIDI port enumeration..\n"));
+		for (i = 0; i < MAX_MIDI_PORTS - 1; i++) {
+			xfree(midiinportinfo[i]);
+			midiinportinfo[i] = NULL;
+			xfree(midioutportinfo[i]);
+			midioutportinfo[i] = NULL;
+		}
+		outnum = midiOutGetNumDevs();
+		innum = midiInGetNumDevs();
+		write_log (_T("IN=%d OUT=%d\n"), innum, outnum);
+
+		num = outnum;
+		for (i = 0; i < num + 1 && i < MAX_MIDI_PORTS - 1; i++) {
+			MMRESULT r = midiOutGetDevCaps ((UINT)(i - 1), &midiOutCaps, sizeof (midiOutCaps));
+			if (r != MMSYSERR_NOERROR) {
+				num = i;
+				break;
+			}
+			midioutportinfo[i] = xcalloc (struct midiportinfo, 1);
+			midioutportinfo[i]->name = my_strdup (midiOutCaps.szPname);
+			midioutportinfo[i]->devid = i - 1;
+			midioutportinfo[i]->mid = midiOutCaps.wMid;
+			midioutportinfo[i]->pid = midiOutCaps.wPid;
+			write_log (_T("MIDI OUT: %d:'%s' (%d/%d)\n"), midioutportinfo[i]->devid, midioutportinfo[i]->name, midiOutCaps.wMid, midiOutCaps.wPid);
+		}
+		num++;
+		total = num;
+		for (i = 1; i < num; i++) {
+			for (j = i + 1; j < num; j++) {
+				if (_tcsicmp (midioutportinfo[i]->name, midioutportinfo[j]->name) > 0) {
+					struct midiportinfo *mi;
+					mi = midioutportinfo[i];
+					midioutportinfo[i] = midioutportinfo[j];
+					midioutportinfo[j] = mi;
+				}
+			}
+		}
+		num = innum;
+		for (i = 0; i < num && i < MAX_MIDI_PORTS - 1; i++) {
+			if (midiInGetDevCaps (i, &midiInCaps, sizeof (midiInCaps)) != MMSYSERR_NOERROR) {
+				num = i;
+				break;
+			}
+			midiinportinfo[i] = xcalloc (struct midiportinfo, 1);
+			midiinportinfo[i]->name = my_strdup (midiInCaps.szPname);
+			midiinportinfo[i]->devid = i;
+			midiinportinfo[i]->mid = midiInCaps.wMid;
+			midiinportinfo[i]->pid = midiInCaps.wPid;
+			write_log (_T("MIDI IN: %d:'%s' (%d/%d)\n"), midiinportinfo[i]->devid, midiinportinfo[i]->name, midiInCaps.wMid, midiInCaps.wPid);
+		}
+		total += num;
+		for (i = 0; i < num; i++) {
+			for (j = i + 1; j < num; j++) {
+				if (_tcsicmp (midiinportinfo[i]->name, midiinportinfo[j]->name) > 0) {
+					struct midiportinfo *mi;
+					mi = midiinportinfo[i];
+					midiinportinfo[i] = midiinportinfo[j];
+					midiinportinfo[j] = mi;
+				}
 			}
 		}
 	}
+
 #ifdef WITH_MIDIEMU
-	midioutportinfo[num] = xcalloc(struct midiportinfo, 1);
-	if (midioutportinfo[num]) {
-		midioutportinfo[num]->label = midi_emu_available(_T("MT-32")) ? my_strdup(_T("Munt MT-32")) : my_strdup(_T("Munt MT-32 (Missing ROMs)"));
-		midioutportinfo[num]->name = my_strdup(_T("Munt MT-32"));
-		midioutportinfo[num]->mid = -1;
-		midioutportinfo[num]->pid = -1;
-		midioutportinfo[num]->devid = num;
-		num++;
+	midioutportinfo[total] = xcalloc(struct midiportinfo, 1);
+	if (midioutportinfo[total]) {
+		midioutportinfo[total]->label = midi_emu_available(_T("MT-32")) ? my_strdup(_T("Munt MT-32")) : my_strdup(_T("Munt MT-32 (Missing ROMs)"));
+		midioutportinfo[total]->name = my_strdup(_T("Munt MT-32"));
+		midioutportinfo[total]->mid = -1;
+		midioutportinfo[total]->pid = -1;
+		midioutportinfo[total]->devid = MAX_MIDI_PORTS + 1;
+		total++;
 	}
-	midioutportinfo[num] = xcalloc(struct midiportinfo, 1);
-	if (midioutportinfo[num]) {
-		midioutportinfo[num]->label = midi_emu_available(_T("CM-32L")) ? my_strdup(_T("Munt CM-32L")) : my_strdup(_T("Munt CM-32L (Missing ROMs)"));
-		midioutportinfo[num]->name = my_strdup(_T("Munt CM-32L"));
-		midioutportinfo[num]->mid = -1;
-		midioutportinfo[num]->pid = -1;
-		midioutportinfo[num]->devid = num;
-		num++;
+	midioutportinfo[total] = xcalloc(struct midiportinfo, 1);
+	if (midioutportinfo[total]) {
+		midioutportinfo[total]->label = midi_emu_available(_T("CM-32L")) ? my_strdup(_T("Munt CM-32L")) : my_strdup(_T("Munt CM-32L (Missing ROMs)"));
+		midioutportinfo[total]->name = my_strdup(_T("Munt CM-32L"));
+		midioutportinfo[total]->mid = -1;
+		midioutportinfo[total]->pid = -1;
+		midioutportinfo[total]->devid = MAX_MIDI_PORTS + 2;
+		total++;
 	}
 #endif
-	num = innum;
-	for (i = 0; i < num && i < MAX_MIDI_PORTS - 1; i++) {
-		if (midiInGetDevCaps (i, &midiInCaps, sizeof (midiInCaps)) != MMSYSERR_NOERROR) {
-			num = i;
-			break;
-		}
-		midiinportinfo[i] = xcalloc (struct midiportinfo, 1);
-		midiinportinfo[i]->name = my_strdup (midiInCaps.szPname);
-		midiinportinfo[i]->devid = i;
-		midiinportinfo[i]->mid = midiInCaps.wMid;
-		midiinportinfo[i]->pid = midiInCaps.wPid;
-		write_log (_T("MIDI IN: %d:'%s' (%d/%d)\n"), midiinportinfo[i]->devid, midiinportinfo[i]->name, midiInCaps.wMid, midiInCaps.wPid);
-	}
-	total += num;
-	for (i = 0; i < num; i++) {
-		for (j = i + 1; j < num; j++) {
-			if (_tcsicmp (midiinportinfo[i]->name, midiinportinfo[j]->name) > 0) {
-				struct midiportinfo *mi;
-				mi = midiinportinfo[i];
-				midiinportinfo[i] = midiinportinfo[j];
-				midiinportinfo[j] = mi;
-			}
-		}
-	}
 
 	write_log (_T("MIDI port enumeration end\n"));
-
-	return total;
+	return true;
 }
 
 

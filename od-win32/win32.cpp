@@ -4538,8 +4538,12 @@ void target_save_options (struct zfile *f, struct uae_prefs *p)
 
 	cfgfile_target_dwrite_bool (f, _T("ctrl_f11_is_quit"), p->win32_ctrl_F11_is_quit);
 
-	cfgfile_target_dwrite (f, _T("midiout_device"), _T("%d"), p->host_midioutdev);
-	cfgfile_target_dwrite (f, _T("midiin_device"), _T("%d"), p->host_midiindev);
+	if (p->host_midioutdev < MAX_MIDI_PORTS) {
+		cfgfile_target_dwrite (f, _T("midiout_device"), _T("%d"), p->host_midioutdev);
+	}
+	if (p->host_midiindev < MAX_MIDI_PORTS) {
+		cfgfile_target_dwrite (f, _T("midiin_device"), _T("%d"), p->host_midiindev);
+	}
 
 	midp = getmidiport (midioutportinfo, p->host_midioutdev);
 	if (p->host_midioutdev < -1)
@@ -4854,19 +4858,30 @@ static int target_parse_option_host(struct uae_prefs *p, const TCHAR *option, co
 		p->host_midioutdev = -2;
 		if (!_tcsicmp (tmpbuf, _T("default"))) {
 			p->host_midioutdev = -1;
-		}
-		for (int i = 0; i < MAX_MIDI_PORTS && midioutportinfo[i]; i++) {
-			if (!_tcsicmp (midioutportinfo[i]->name, tmpbuf)) {
-				p->host_midioutdev = midioutportinfo[i]->devid;
+		} else if (tmpbuf[0]) {
+			for (int l = 0; l < 2; l++) {
+				enummidiports(l > 0);
+				for (int i = 0; i < MAX_MIDI_PORTS && midioutportinfo[i]; i++) {
+					if (!_tcsicmp (midioutportinfo[i]->name, tmpbuf)) {
+						p->host_midioutdev = midioutportinfo[i]->devid;
+						return 1;
+					}
+				}
 			}
 		}
 		return 1;
 	}
 	if (cfgfile_string_escape(option, value, _T("midiin_device_name"), tmpbuf, sizeof(tmpbuf) / sizeof(TCHAR))) {
 		p->host_midiindev = -1;
-		for (int i = 0; i < MAX_MIDI_PORTS && midiinportinfo[i]; i++) {
-			if (!_tcsicmp (midiinportinfo[i]->name, tmpbuf)) {
-				p->host_midiindev = midiinportinfo[i]->devid;
+		if (tmpbuf[0]) {
+			for (int l = 0; l < 2; l++) {
+				enummidiports(l > 0);
+				for (int i = 0; i < MAX_MIDI_PORTS && midiinportinfo[i]; i++) {
+					if (!_tcsicmp (midiinportinfo[i]->name, tmpbuf)) {
+						p->host_midiindev = midiinportinfo[i]->devid;
+						return 1;
+					}
+				}
 			}
 		}
 		return 1;
@@ -7241,7 +7256,7 @@ static int PASCAL WinMain2 (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR
 				globalipc = createIPC (_T("WinUAE"), 0);
 				shmem_serial_create();
 				enumserialports ();
-				enummidiports ();
+				enummidiports(false);
 				if (!versiononly) {
 					real_main (argc, argv);
 				}

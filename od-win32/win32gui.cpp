@@ -18452,6 +18452,27 @@ static void values_to_portsdlg (HWND hDlg)
 
 }
 
+static void init_portsdlg_midi(HWND hDlg)
+{
+	int port;
+	xSendDlgItemMessage(hDlg, IDC_MIDIOUTLIST, CB_RESETCONTENT, 0, 0L);
+	xSendDlgItemMessage(hDlg, IDC_MIDIOUTLIST, CB_ADDSTRING, 0, (LPARAM)szNone.c_str());
+	for (port = 0; port < MAX_MIDI_PORTS && midioutportinfo[port]; port++) {
+		TCHAR *n = midioutportinfo[port]->label ? midioutportinfo[port]->label : midioutportinfo[port]->name;
+		xSendDlgItemMessage(hDlg, IDC_MIDIOUTLIST, CB_ADDSTRING, 0, (LPARAM)n);
+	}
+	ew(hDlg, IDC_MIDIOUTLIST, port > 0 || !enummidiports_done());
+
+	xSendDlgItemMessage(hDlg, IDC_MIDIINLIST, CB_RESETCONTENT, 0, 0L);
+	xSendDlgItemMessage(hDlg, IDC_MIDIINLIST, CB_ADDSTRING, 0, (LPARAM)szNone.c_str());
+	for (port = 0; port < MAX_MIDI_PORTS && midiinportinfo[port]; port++) {
+		TCHAR *n = midiinportinfo[port]->label ? midiinportinfo[port]->label : midiinportinfo[port]->name;
+		xSendDlgItemMessage(hDlg, IDC_MIDIINLIST, CB_ADDSTRING, 0, (LPARAM)n);
+	}
+	bNoMidiIn = port == 0;
+	ew(hDlg, IDC_MIDIINLIST, port > 0 || !enummidiports_done());
+}
+
 static void init_portsdlg(HWND hDlg)
 {
 	static int first;
@@ -18579,23 +18600,7 @@ static void init_portsdlg(HWND hDlg)
 		}
 	}
 
-	xSendDlgItemMessage (hDlg, IDC_MIDIOUTLIST, CB_RESETCONTENT, 0, 0L);
-	xSendDlgItemMessage (hDlg, IDC_MIDIOUTLIST, CB_ADDSTRING, 0, (LPARAM)szNone.c_str());
-	for (port = 0; port < MAX_MIDI_PORTS && midioutportinfo[port]; port++) {
-		TCHAR *n = midioutportinfo[port]->label ? midioutportinfo[port]->label : midioutportinfo[port]->name;
-		xSendDlgItemMessage (hDlg, IDC_MIDIOUTLIST, CB_ADDSTRING, 0, (LPARAM)n);
-	}
-	ew (hDlg, IDC_MIDIOUTLIST, port > 0);
-
-	xSendDlgItemMessage (hDlg, IDC_MIDIINLIST, CB_RESETCONTENT, 0, 0L);
-	xSendDlgItemMessage (hDlg, IDC_MIDIINLIST, CB_ADDSTRING, 0, (LPARAM)szNone.c_str());
-	for (port = 0; port < MAX_MIDI_PORTS && midiinportinfo[port]; port++) {
-		TCHAR *n = midiinportinfo[port]->label ? midiinportinfo[port]->label : midiinportinfo[port]->name;
-		xSendDlgItemMessage (hDlg, IDC_MIDIINLIST, CB_ADDSTRING, 0, (LPARAM)n);
-	}
-	bNoMidiIn = port == 0;
-	ew (hDlg, IDC_MIDIINLIST, port > 0);
-
+	init_portsdlg_midi(hDlg);
 }
 
 static void input_test (HWND hDlg, int);
@@ -18873,8 +18878,21 @@ static INT_PTR CALLBACK IOPortsDlgProc (HWND hDlg, UINT msg, WPARAM wParam, LPAR
 			}
 		} else if (wParam == IDC_UAESERIAL || wParam == IDC_SER_SHARED || wParam == IDC_SER_DIRECT || wParam == IDC_SER_CTSRTS || wParam == IDC_SER_RTSCTSDTRDTECD || wParam == IDC_SER_RI ||
 			wParam == IDC_SER_CRLF || wParam == IDC_PRINTERAUTOFLUSH || wParam == IDC_SAMPLER_STEREO || wParam == IDC_MIDIROUTER) {
-			values_from_portsdlg (hDlg, wParam);
+			values_from_portsdlg (hDlg, (int)wParam);
 		} else {
+			if (HIWORD(wParam) == CBN_SETFOCUS) {
+				switch (LOWORD(wParam))
+				{
+					case IDC_MIDIOUTLIST:
+					case IDC_MIDIINLIST:
+					if (enummidiports(true)) {
+						init_portsdlg_midi(hDlg);
+						values_to_portsdlg(hDlg);
+						enable_for_portsdlg(hDlg);
+					}
+					break;
+				}
+			}
 			if (HIWORD (wParam) == CBN_SELCHANGE) {
 				switch (LOWORD (wParam))
 				{
