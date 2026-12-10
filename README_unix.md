@@ -754,7 +754,20 @@ For manual A4091 autoconfig smoke tests, use an A4000/A4000T-style config, disab
   -s cpu_24bit_addressing=false
 ```
 
-For image-backed hardfiles on the A4091, choose `A4091 (SCSI)` in the Qt hardfile dialog or use a hardfile tail such as `scsi0_a4091`. A manual A4091 ROM plus HDF boot has been validated; other NCR/NCR9x boards still need real-ROM validation.
+For image-backed hardfiles on the A4091, choose `A4091 (SCSI)` in the Qt hardfile dialog or use a hardfile tail such as `scsi0_a4091`. A manual A4091 ROM plus HDF boot has been validated.
+
+For the A4092, set `a4092_rom_file` to a boot ROM or a 512 KiB flash dump and attach the disk as `scsi0_a4092`. The driver can use standard level-2 interrupts or a Zorro III quick vector. The Amiga boot menu and `a4092flash` can update the emulated W25X40, including its NVRAM settings.
+
+WinUAE fills unused flash with erased bytes (0xff). On the first write-enable command it creates `<romfile>.0.flash` beside the seed image. Additional boards use their own slot number. This file holds the 512 KiB flash contents and one status byte. Subsequent boots use the saved contents. To start over, move the saved file aside while WinUAE is closed.
+
+The A3000/68030 boot test requires amitools (`rdbtool` and `xdftool`).
+
+```sh
+tools/unix-smoke-a4092-boot.py --emulator /path/to/winuae \
+  --kickstart /path/to/A3000.rom --rom /path/to/a4092_cdfs.rom
+```
+
+Supply `--bad-rom` to check a known failing image. With `m68k-amigaos-gcc` on PATH, add `--flasher /path/to/a4092flash --update-rom /path/to/update.rom` to test programming, readback, NVRAM persistence and interrupt dispatch. The test uses temporary copies of the firmware and a disposable boot disk.
 
 To automate the A4091 HDF smoke path:
 

@@ -3408,6 +3408,7 @@
     <ClCompile Include="..\..\memory.cpp" />
     <ClCompile Include="..\..\missing.cpp" />
     <ClCompile Include="..\..\native2amiga.cpp" />
+    <ClCompile Include="..\..\a4092.cpp" />
     <ClCompile Include="..\..\ncr_scsi.cpp" />
     <ClCompile Include="..\..\newcpu.cpp" />
     <ClCompile Include="..\..\readcpu.cpp" />

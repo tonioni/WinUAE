@@ -53,6 +53,9 @@
 #include "x86.h"
 #endif
 #include "devices.h"
+#ifdef NCR
+#include "ncr_scsi.h"
+#endif
 #ifdef WITH_DRACO
 #include "draco.h"
 #endif
@@ -2764,6 +2767,10 @@ static int iack_cycle(int nr)
 	if (1) {
 		// non-autovectored
 		if (currprefs.cpu_model >= 68020) {
+#ifdef NCR
+			if (nr == 24 + 2)
+				return a4092_irq_vector(nr);
+#endif
 			return vector;
 		}
 		// this is basically normal memory access and takes 4 cycles (without wait states).

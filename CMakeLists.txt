@@ -1840,6 +1840,7 @@ endif()
 target_compile_definitions(winuae_unix_core_defs INTERFACE NCR=1 NCR9X=1)
 set_source_files_properties(ncr_scsi.cpp ncr9x_scsi.cpp PROPERTIES COMPILE_DEFINITIONS WITH_QEMU_CPU=1)
 list(APPEND WINUAE_UNIX_EXTRA_SOURCES
+    a4092.cpp
     ncr_scsi.cpp
     ncr9x_scsi.cpp
     qemuvga/esp.cpp
