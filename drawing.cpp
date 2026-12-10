@@ -462,6 +462,7 @@ static bool denise_strlong_unalign, strlong_emulation;
 static int denise_phbstrt, denise_phbstop, denise_phbstrt_lores, denise_phbstop_lores;
 static int linear_denise_vbstrt, linear_denise_vbstop;
 static int linear_denise_frame_hbstrt, linear_denise_frame_hbstop;
+static int linear_denise_frame_hbstrt_total, linear_denise_frame_hbstop_total;
 static int linear_denise_frame_hbstrt_tmp, linear_denise_frame_hbstop_tmp;
 static int linear_denise_frame_hbstrt_sel, linear_denise_frame_hbstop_sel;
 static bool denise_blanking_changed;
@@ -6612,38 +6613,48 @@ static void draw_denise_line(int gfx_ypos, enum nln_how how, uae_u32 linecnt, in
 		}
 		// detect horizontal blanking
 		if (!denise_vblank_active) {
-			int ipc = internal_pixel_cnt + (denise_strlong_seen ? lol * 8 : 0);
+			if (denise_hbstrt_relative_cnt < 0) {
+				denise_hbstrt_relative_cnt = 0;
+				linear_denise_frame_hbstrt_total = 0;
+				linear_denise_frame_hbstop_total = 0;
+			}
 			linear_denise_frame_hbstrt = hbstrt_offset + (hbstrt_offset >= 0 ? (denise_strlong_seen ? lol * 8 : 0) : 0);
 			linear_denise_frame_hbstop = hbstop_offset;
 			//write_log("%d %d\n", linear_denise_frame_hbstrt, linear_denise_frame_hbstop);
 
-			if (linear_denise_frame_hbstrt == linear_denise_frame_hbstrt_tmp && linear_denise_frame_hbstop == linear_denise_frame_hbstop_tmp && linear_denise_frame_hbstrt >= 0 && linear_denise_frame_hbstop >= 0) {
+			if (linear_denise_frame_hbstrt >= 0 && linear_denise_frame_hbstop >= 0) {
 				denise_hbstrt_relative_cnt++;
-				if (denise_hbstrt_relative_cnt > maxvpos_display / 2) {
-					int ss = linear_denise_frame_hbstrt_sel;
-					int ee = linear_denise_frame_hbstop_sel;
-					linear_denise_frame_hbstrt_sel = linear_denise_frame_hbstrt_tmp;
-					linear_denise_frame_hbstop_sel = linear_denise_frame_hbstop_tmp;
-					if (linear_denise_frame_hbstrt_sel < 0 || linear_denise_frame_hbstop_sel < 0) {
-						linear_denise_frame_hbstrt_sel = -1;
-						linear_denise_frame_hbstop_sel = -1;
-					} else {
-						if (linear_denise_frame_hbstrt_sel > linear_denise_frame_hbstop_sel) {
-							linear_denise_frame_hbstrt_sel -= ipc;
-						}
-					}
-					linear_denise_frame_hbstrt_sel += linear_denise_strobe_offset + 2 * 8;
-					linear_denise_frame_hbstop_sel += linear_denise_strobe_offset + 2 * 8;
-					denise_hbstrt_relative_cnt = 0;
-					if (ss != linear_denise_frame_hbstrt_sel || ee != linear_denise_frame_hbstop_sel) {
-						denise_blanking_changed = true;
-					}
-				}
-			} else {
-				linear_denise_frame_hbstrt_tmp = linear_denise_frame_hbstrt;
-				linear_denise_frame_hbstop_tmp = linear_denise_frame_hbstop;
-				denise_hbstrt_relative_cnt = 0;
+				linear_denise_frame_hbstrt_total += linear_denise_frame_hbstrt;
+				linear_denise_frame_hbstop_total += linear_denise_frame_hbstop;
 			}
+		}
+
+		if (denise_hbstrt_relative_cnt > 0 && (denise_vblank_active || denise_hbstrt_relative_cnt > maxvpos_display)) {
+
+			int ipc = internal_pixel_cnt + (denise_strlong_seen ? lol * 8 : 0);
+			int ss = linear_denise_frame_hbstrt_sel;
+			int ee = linear_denise_frame_hbstop_sel;
+
+			linear_denise_frame_hbstrt_tmp = linear_denise_frame_hbstrt_total / denise_hbstrt_relative_cnt;
+			linear_denise_frame_hbstop_tmp = linear_denise_frame_hbstop_total / denise_hbstrt_relative_cnt;
+
+			linear_denise_frame_hbstrt_sel = linear_denise_frame_hbstrt_tmp;
+			linear_denise_frame_hbstop_sel = linear_denise_frame_hbstop_tmp;
+			if (linear_denise_frame_hbstrt_sel < 0 || linear_denise_frame_hbstop_sel < 0) {
+				linear_denise_frame_hbstrt_sel = -1;
+				linear_denise_frame_hbstop_sel = -1;
+			} else {
+				if (linear_denise_frame_hbstrt_sel > linear_denise_frame_hbstop_sel) {
+					linear_denise_frame_hbstrt_sel -= ipc;
+				}
+			}
+			linear_denise_frame_hbstrt_sel += linear_denise_strobe_offset + 2 * 8;
+			linear_denise_frame_hbstop_sel += linear_denise_strobe_offset + 2 * 8;
+			denise_hbstrt_relative_cnt = 0;
+			if (ss != linear_denise_frame_hbstrt_sel || ee != linear_denise_frame_hbstop_sel) {
+				denise_blanking_changed = true;
+			}
+			denise_hbstrt_relative_cnt = -1;
 		}
 	}
 
