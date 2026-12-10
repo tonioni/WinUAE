@@ -85,16 +85,31 @@
 
 #define MAX_DEVICE_ITEMS 64
 
-static void add_device_item(DEVICE_VOID *pp, int *cnt, DEVICE_VOID p)
+static int add_device_item(DEVICE_VOID *pp, int *cnt, DEVICE_VOID p)
 {
+	int idx = *cnt;
 	for (int i = 0; i < *cnt; i++) {
 		if (pp[i] == p)
-			return;
+			return i;
 	}
-	if (*cnt >= MAX_DEVICE_ITEMS) {
-		return;
+	if (idx >= MAX_DEVICE_ITEMS) {
+		return -1;
 	}
 	pp[(*cnt)++] = p;
+	return idx;
+}
+static int add_device_item(DEVICE_INTV *pp, int *cnt, DEVICE_INTV p)
+{
+	int idx = *cnt;
+	for (int i = 0; i < *cnt; i++) {
+		if (pp[i] == p)
+			return i;
+	}
+	if (idx >= MAX_DEVICE_ITEMS) {
+		return -1;
+	}
+	pp[(*cnt)++] = p;
+	return idx;
 }
 static void execute_device_items(DEVICE_VOID *pp, int cnt)
 {
@@ -123,6 +138,9 @@ static DEVICE_INT device_resets[MAX_DEVICE_ITEMS];
 static bool device_reset_done[MAX_DEVICE_ITEMS];
 static int device_callbacks_cnt;
 static DEVICE_VOID device_callbacks[MAX_DEVICE_ITEMS];
+static int device_intrevector_cnt;
+static DEVICE_INTV device_intrevectors[MAX_DEVICE_ITEMS];
+static int device_intrevectors_data[MAX_DEVICE_ITEMS + 1];
 
 void device_call_main_thread_callbacks(void)
 {
@@ -158,6 +176,7 @@ static void reset_device_items(void)
 	device_resets_cnt = 0;
 	device_leave_cnt = 0;
 	device_leave_early_cnt = 0;
+	device_intrevector_cnt = 0;
 	memset(device_reset_done, 0, sizeof(device_reset_done));
 }
 
@@ -180,6 +199,13 @@ void device_add_rethink(DEVICE_VOID p)
 void device_add_check_config(DEVICE_VOID p)
 {
 	add_device_item(device_configs, &device_configs_cnt, p);
+}
+void device_add_intrevector(DEVICE_INTV p, int vector)
+{
+	int idx = add_device_item(device_intrevectors, &device_intrevector_cnt, p);
+	if (idx >= 0) {
+		device_intrevectors_data[idx] = vector;
+	}
 }
 void device_add_exit(DEVICE_VOID p, DEVICE_VOID p2)
 {
@@ -207,6 +233,17 @@ void device_add_reset_imm(DEVICE_INT p)
 	device_reset_done[device_resets_cnt] = true;
 	device_resets[device_resets_cnt++] = p;
 	p(1);
+}
+
+int device_check_intrevector(int vector)
+{
+	for (int i = 0; i < device_intrevector_cnt; i++) {
+		int v = device_intrevectors[i](vector);
+		if (v >= 0) {
+			return v;
+		}
+	}
+	return vector;
 }
 
 void device_check_config(void)

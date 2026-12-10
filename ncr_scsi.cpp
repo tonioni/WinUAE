@@ -447,7 +447,7 @@ void cpuboard_ncr720_io_bput(uaecptr addr, uae_u32 v)
 	lsi_mmio_write(ncr->devobject.lsistate, beswap(addr), v, 1);
 }
 
-int a4092_irq_vector(int autovector)
+static int a4092_irq_vector(int autovector)
 {
 	for (int i = 0; i < MAX_DUPLICATE_EXPANSION_BOARDS; i++) {
 		const struct ncr_state *ncr = ncra4092[i];
@@ -457,7 +457,7 @@ int a4092_irq_vector(int autovector)
 				return vector;
 		}
 	}
-	return autovector;
+	return -1;
 }
 
 static void ncr_bput2 (struct ncr_state *ncr, uaecptr addr, uae_u32 val)
@@ -915,6 +915,7 @@ static void ncr_reset_board (struct ncr_state *ncr)
 	device_add_exit(ncr_free, NULL);
 	device_add_vsync_pre(ncr_vsync);
 	device_add_reset(ncr_reset);
+	device_add_intrevector(a4092_irq_vector, 24 + 2);
 }
 
 // 01010040

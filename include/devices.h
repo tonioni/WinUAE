@@ -20,7 +20,8 @@ void devices_pause(void);
 void devices_unpause(void);
 void devices_unsafeperiod(void);
 
-typedef void (*DEVICE_INT)(int hardreset);
+typedef void (*DEVICE_INT)(int);
+typedef int (*DEVICE_INTV)(int);
 typedef void (*DEVICE_VOID)(void);
 
 void device_add_vsync_pre(DEVICE_VOID p);
@@ -30,9 +31,11 @@ void device_add_rethink(DEVICE_VOID p);
 void device_add_check_config(DEVICE_VOID p);
 void device_add_reset(DEVICE_INT p);
 void device_add_reset_imm(DEVICE_INT p);
+void device_add_intrevector(DEVICE_INTV p, int vector);
 void device_add_exit(DEVICE_VOID p, DEVICE_VOID p2);
 void device_add_main_thread_callback(DEVICE_VOID p);
 void device_call_main_thread_callbacks(void);
+int device_check_intrevector(int);
 
 #define IRQ_SOURCE_PCI 0
 #define IRQ_SOURCE_SOUND 1
