@@ -19,6 +19,7 @@
 #include "xwin.h"
 #include "audio.h"
 #include "custom.h"
+#include "uae.h"
 
 extern uae_u8 agnus_hpos;
 int custom_fastmode;
@@ -258,6 +259,16 @@ static bool event_check_vsync(void)
 		events_reset_syncline();
 	}
 	return false;
+}
+
+// Extra CPU time (CPU emulation running, chipset stopped): wait until it has
+// been used up, without running the CPU. It can't be ended early, emulation
+// would run faster than real time.
+void events_wait_extra_cpu_time(void)
+{
+	while ((is_syncline <= -10 && is_syncline > -100) && !quit_program) {
+		event_check_vsync();
+	}
 }
 
 void do_cycles_normal(int cycles_to_add)
