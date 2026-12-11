@@ -694,16 +694,12 @@ void get_filter_compatibility_offset(int *dx, int *dy, bool mode)
 	}
 	if (!ecs_denise) {
 		x -= 1 << hresolution;
-		if (denise_strlong_seen) {
-			int size = currprefs.gfx_overscanmode <= OVERSCANMODE_OVERSCAN ? 2 : 1;
-			x += size << (hresolution + 2);
-		}
 		if (ecs_agnus || agnusa1000) {
 			y += 1 << currprefs.gfx_vresolution;
 		}
 	}
-	if (interlace_seen) {
-		y--;
+	if (currprefs.gfx_overscanmode >= OVERSCANMODE_BROADCAST) {
+		x += 1 << (hresolution + 1);
 	}
 	*dx = x;
 	*dy = y;
