@@ -246,6 +246,8 @@ void Depack_NewtronOld ( void )
 
   /* pattern table lenght & Ntk byte */
   patsize = in_data[PW_Start_Address+3];
+  if (patsize > 128)
+    patsize = 128;
   Whatever[950] = patsize;
   Whatever[951] = 0x7f;
 

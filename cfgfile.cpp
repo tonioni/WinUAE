@@ -8097,13 +8097,13 @@ int cfgfile_searchconfig(const TCHAR *in, int index, TCHAR *out, int outsize)
 {
 	TCHAR tmp[CONFIG_BLEN];
 	int j = 0;
-	int inlen = uaetcslen(in);
+	size_t inlen = _tcslen(in);
 	int joker = 0;
 	uae_u32 err = 0;
 	bool configsearchfound = false;
 	int index2 = index;
 
-	if (in[inlen - 1] == '*') {
+	if (inlen > 0 && in[inlen - 1] == '*') {
 		joker = 1;
 		inlen--;
 	}
