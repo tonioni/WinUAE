@@ -7203,7 +7203,7 @@ uae_u8 *gfxboard_getrtgbuffer(int monid, int *widthp, int *heightp, int *pitch, 
 
 	uae_u8 *d = dst;
 	for (int yy = 0; yy < height; yy++) {
-		uae_u8 *s = gfxchip_getbuffer32(gb->gfxchip, 32, 0, yy);
+		uae_u8 *s = gfxchip_getbuffer32(gb->gfxchip, -1, -1, yy);
 		memcpy(d, s, width * 4);
 		d += width * 4;
 	}
