@@ -887,7 +887,7 @@ void free_traps(void)
 			}
 			destroy_comm_pipe(&trap_thread_pipe[i]);
 			uae_end_thread(&trap_thread_id[i]);
-			trap_thread_id[i] = NULL;
+			trap_thread_id[i] = 0;
 		}
 	}
 }

@@ -18,7 +18,6 @@ extern addrbank ncr_bank_cyberstorm;
 extern addrbank ncr_bank_generic;
 
 extern void ncr_reset(int);
-extern int a4092_irq_vector(int autovector);
 
 extern bool ncr710_a4092_autoconfig_init(struct autoconfig_info *aci);
 extern bool ncr710_a4091_autoconfig_init(struct autoconfig_info *aci);

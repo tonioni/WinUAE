@@ -193,3 +193,5 @@ struct netdriverdata **target_ethernet_enumerate(void)
 void ethernet_pause(int) {}
 void ethernet_reset(void) {}
 #endif
+
+void statusline_render(int, uae_u8 *, int, int, int, uae_u32 *, uae_u32 *, uae_u32 *, uae_u32 *) {}

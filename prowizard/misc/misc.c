@@ -259,7 +259,7 @@ void Support_Types_FileDefault ( void )
  *
  * 20070825 : catching NULL off PW__fopen() for WinUAE
 */
-void Save_Rip ( char * format_to_save, int FMT_EXT )
+void Save_Rip ( const char * format_to_save, int FMT_EXT )
 {
   Save_Status = BAD;
   pw_write_log ( "%s found at %d !. its size is : %u\n", format_to_save , PW_Start_Address , OutputSize );
@@ -291,7 +291,7 @@ void Save_Rip ( char * format_to_save, int FMT_EXT )
  * Special cases for files with header to rebuild ...
  *
 */
-void Save_Rip_Special ( char * format_to_save, int FMT_EXT, uint8_t * Header_Block , uint32_t Block_Size )
+void Save_Rip_Special ( const char * format_to_save, int FMT_EXT, uint8_t * Header_Block , uint32_t Block_Size )
 {
   Save_Status = BAD;
   pw_write_log ( "%s found at %d !. its size is : %u\n", format_to_save , PW_Start_Address , OutputSize );
@@ -327,7 +327,7 @@ void Save_Rip_Special ( char * format_to_save, int FMT_EXT, uint8_t * Header_Blo
 
 
 /* writing craps in converted MODs */
-void Crap ( char *Format , uint8_t Delta , uint8_t Pack , FILE *out )
+void Crap ( const char *Format , uint8_t Delta , uint8_t Pack , FILE *out )
 {
   fseek ( out , 560 , SEEK_SET );
   fprintf ( out , "[  Converted with  ]" );
@@ -354,7 +354,7 @@ void Crap ( char *Format , uint8_t Delta , uint8_t Pack , FILE *out )
 }
 
 /* writing craps in converted MODs */
-void Crap15 ( char *Format , uint8_t Delta , uint8_t Pack , FILE *out )
+void Crap15 ( const char *Format , uint8_t Delta , uint8_t Pack , FILE *out )
 {
   fseek ( out , 260 , SEEK_SET );
   fprintf ( out , "[  Converted with  ]" );
@@ -429,7 +429,7 @@ int16_t testSpecialCruncherData ( int32_t Pack_addy , int32_t Unpack_addy )
  * Special version of Rip() for cruncher data (Ice! etc...)
  * only one file and not hundreds ...
 */
-void Rip_SpecialCruncherData ( char *Packer_Name , int Header_Size , int Packer_Extension_Define )
+void Rip_SpecialCruncherData ( const char *Packer_Name , int Header_Size , int Packer_Extension_Define )
 {
   /* PW_l IS the whole size -Header_Size */
   /* various Data crunchers need a little calculation beside the "+" or "-" */
@@ -462,7 +462,7 @@ void Rip_SpecialCruncherData ( char *Packer_Name , int Header_Size , int Packer_
 
 
 /* yet again on Xigh's suggestion. How to handle 'correctly' a file size */
-int32_t PWGetFileSize (char * infile)
+int32_t PWGetFileSize (const char * infile)
 {
   struct stat sb;
   
@@ -475,7 +475,7 @@ int32_t PWGetFileSize (char * infile)
 
 /* Same as fopen() but saves a lot of tests, done only here. */
 /* Done to check if the output file could be created */
-FILE * PW_fopen (char *filename, char *fopenargs )
+FILE * PW_fopen (const char *filename, const char *fopenargs )
 {
   return moduleripper_fopen (filename, fopenargs);
 }

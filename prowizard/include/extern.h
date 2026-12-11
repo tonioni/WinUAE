@@ -378,16 +378,16 @@ extern void Depack_ZEN ( void );
 
 extern void Support_Types ( void );
 extern void Support_Types_FileDefault ( void );
-extern void Save_Rip ( char *, int );
-extern void Save_Rip_Special ( char *, int, uint8_t * , uint32_t );
-extern void Crap ( char *, uint8_t, uint8_t, FILE *);
-extern void Crap15 ( char *, uint8_t, uint8_t, FILE *);
+extern void Save_Rip ( const char *, int );
+extern void Save_Rip_Special ( const char *, int, uint8_t * , uint32_t );
+extern void Crap ( const char *, uint8_t, uint8_t, FILE *);
+extern void Crap15 ( const char *, uint8_t, uint8_t, FILE *);
 extern int16_t testSpecialCruncherData ( int32_t , int32_t );
-extern void Rip_SpecialCruncherData ( char * , int , int );
+extern void Rip_SpecialCruncherData ( const char * , int , int );
 extern int16_t test_1_start ( uint32_t );
 extern int16_t test_smps ( int32_t, int32_t, int32_t, uint8_t, uint8_t );
-extern int32_t PWGetFileSize ( char * );		/* xigh: Should be 64-bits */
-extern FILE * PW_fopen ( char *, char * );
+extern int32_t PWGetFileSize ( const char * );		/* xigh: Should be 64-bits */
+extern FILE * PW_fopen ( const char *, const char * );
 extern void fillPTKtable ( uint8_t[37][2] );
 #ifndef htonl
 extern unsigned int htonl(unsigned int);

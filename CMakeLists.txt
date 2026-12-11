@@ -520,10 +520,10 @@ if(WINUAE_UNIX_WITH_ARCHIVES OR WINUAE_UNIX_WITH_CHD)
 endif()
 
 target_compile_options(winuae_core PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-Wno-c++11-narrowing>
+    $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wno-c++11-narrowing>
     $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-narrowing>
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-declarations>
-    $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-register>
+    $<$<COMPILE_LANG_AND_ID:CXX,Clang,AppleClang>:-Wno-deprecated-register>
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-format-security>
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-multichar>
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-register>
@@ -2982,9 +2982,16 @@ if(UNIX AND WINUAE_UNIX_WITH_FLOPPYBRIDGE
         set(WINUAE_FLOPPYBRIDGE_BUILD_SOURCE_DIR
             "${WINUAE_FLOPPYBRIDGE_SOURCE_DIR}")
     endif()
+    set(WINUAE_FLOPPYBRIDGE_CXX "${CMAKE_CXX_COMPILER}")
+    if(CMAKE_CXX_COMPILER_ARG1)
+        string(STRIP "${CMAKE_CXX_COMPILER_ARG1}" WINUAE_FLOPPYBRIDGE_CXX_ARG1)
+        if(WINUAE_FLOPPYBRIDGE_CXX_ARG1)
+            string(APPEND WINUAE_FLOPPYBRIDGE_CXX " ${WINUAE_FLOPPYBRIDGE_CXX_ARG1}")
+        endif()
+    endif()
     add_custom_command(OUTPUT "${WINUAE_FLOPPYBRIDGE_PLUGIN_PATH}"
         COMMAND "${CMAKE_COMMAND}" -E env
-            "CXX=${CMAKE_CXX_COMPILER}"
+            "CXX=${WINUAE_FLOPPYBRIDGE_CXX}"
             "WINUAE_MACOS_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}"
             "WINUAE_FLOPPYBRIDGE_SOURCE_DIR=${WINUAE_FLOPPYBRIDGE_BUILD_SOURCE_DIR}"
             "WINUAE_FLOPPYBRIDGE_WORK_DIR=${CMAKE_BINARY_DIR}/_deps/floppybridge"

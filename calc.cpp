@@ -42,9 +42,14 @@ static TCHAR *parsedvaluess[MAX_VALUES];
 // 2            * / %           left to right
 // 3            + -             left to right
 // 4            =               right to left
+static inline unsigned int calc_op_char(TCHAR c)
+{
+    return sizeof(TCHAR) == 1 ? static_cast<unsigned char>(c) : static_cast<unsigned int>(c);
+}
+
 static int op_preced(const TCHAR c)
 {
-    switch(c)    {
+    switch(calc_op_char(c))    {
         case 0xf0: case 0xf1: case 0xf2:
         case '!':
         case '~':
@@ -66,7 +71,7 @@ static int op_preced(const TCHAR c)
  
 static bool op_left_assoc(const TCHAR c)
 {
-    switch(c)    {
+    switch(calc_op_char(c))    {
         // left to right
         case '*': case '/': case '%': case '+': case '-':
         case '|': case '&': case '^': case '~':
@@ -81,7 +86,7 @@ static bool op_left_assoc(const TCHAR c)
  
 static unsigned int op_arg_count(const TCHAR c)
 {
-    switch(c)  {
+    switch(calc_op_char(c))  {
         case '?':
             return 3;
         case '*': case '/': case '%': case '+': case '-': case '=': case '@': case '@' | 0x80: case '<': case '>':
@@ -98,9 +103,13 @@ static unsigned int op_arg_count(const TCHAR c)
     return 0;
 }
  
-#define is_operator(c)  (c == '+' || c == '-' || c == '/' || c == '*' || c == '!' || c == '%' || c == '=' || c == '~' || \
-                         c == '|' || c == '&' || c == '^' || c == '@' || c == ('@' | 0x80) || c == '>' || c == '<' || c == ('>' | 0x80) || c == ('<' | 0x80) || \
-                         c == '?' || c == ':' || c == 0xf0 || c == 0xf1 || c == 0xf2)
+static bool is_operator(TCHAR ch)
+{
+    unsigned int c = calc_op_char(ch);
+    return c == '+' || c == '-' || c == '/' || c == '*' || c == '!' || c == '%' || c == '=' || c == '~' ||
+           c == '|' || c == '&' || c == '^' || c == '@' || c == ('@' | 0x80) || c == '>' || c == '<' || c == ('>' | 0x80) || c == ('<' | 0x80) ||
+           c == '?' || c == ':' || c == 0xf0 || c == 0xf1 || c == 0xf2;
+}
 #define is_function(c)  (c >= 'A' && c <= 'Z')
 #define is_ident(c)     ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'))
  
@@ -305,12 +314,12 @@ static TCHAR *stacktostring(struct calcstack *st)
 }
 
 
-static TCHAR *docalcxs(TCHAR op, TCHAR *v1, TCHAR *v2, double *voutp)
+static TCHAR *docalcxs(TCHAR op, const TCHAR *v1, const TCHAR *v2, double *voutp)
 {
     TCHAR tmp[MAX_DPATH];
     tmp[0] = 0;
 
-    switch(op)
+    switch(calc_op_char(op))
     {
     case '+':
         _tcscpy(tmp, v1);
@@ -346,7 +355,7 @@ static TCHAR *docalcxs(TCHAR op, TCHAR *v1, TCHAR *v2, double *voutp)
 static bool docalcx(TCHAR op, double v1, double v2, double *valp)
 {
     double v = 0;
-	switch (op)
+	switch (calc_op_char(op))
 	{
 		case '-':
 		v = v1 - v2;
@@ -420,7 +429,7 @@ static bool docalcx(TCHAR op, double v1, double v2, double *valp)
 
 static bool docalc2(TCHAR op, struct calcstack *sv1, struct calcstack *sv2, double *valp, TCHAR *sp)
 {
-    *sp = NULL;
+    *sp = 0;
     *valp = 0;
     if (isstackstring(sv1) || isstackstring(sv2)) {
         TCHAR *v1 = stacktostring(sv1);
