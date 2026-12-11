@@ -1685,7 +1685,7 @@ int action_replay_load (void)
 	write_log_debug (_T("Entered action_replay_load ()\n"));
 
 	struct romdata *rd = getromdatabypath(currprefs.cartfile);
-	TCHAR *ident = currprefs.cartident;
+	const TCHAR *ident = currprefs.cartident;
 	if (ident[0] == ':') {
 		ident++;
 	} else {

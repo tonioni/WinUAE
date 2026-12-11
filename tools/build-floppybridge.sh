@@ -41,7 +41,7 @@ fi
 case "$(uname -s)" in
     Darwin)
         deployment_target="${WINUAE_MACOS_DEPLOYMENT_TARGET:-13.0}"
-        shared_flags="-std=c++17 -dynamiclib -fPIC -mmacosx-version-min=${deployment_target} -Ifloppybridge -Iwindows"
+        shared_flags="-std=c++17 -dynamiclib -fPIC -Wno-deprecated-declarations -mmacosx-version-min=${deployment_target} -Ifloppybridge -Iwindows"
         ;;
     Linux)
         # The pinned upstream fallback passes numeric 2000000 to cfsetspeed(),
@@ -59,7 +59,7 @@ case "$(uname -s)" in
             echo "error: could not apply FloppyBridge 2 Mbaud patch" >&2
             exit 1
         fi
-        shared_flags="-std=c++17 -shared -fPIC -Ifloppybridge -Iwindows"
+        shared_flags="-std=c++17 -shared -fPIC -Wno-deprecated-declarations -Ifloppybridge -Iwindows"
         ;;
     *)
         echo "error: unsupported FloppyBridge host: $(uname -s)" >&2
@@ -85,7 +85,8 @@ fi
 if [[ "$(uname -s)" == "Linux" ]]; then
     mkdir -p "${work_dir}"
     baud_smoke="${work_dir}/floppybridge-linux-baud-smoke"
-    "${CXX:-c++}" -std=c++17 \
+    read -r -a cxx_cmd <<< "${CXX:-c++}"
+    "${cxx_cmd[@]}" -std=c++17 -Wno-deprecated-declarations \
         -I"${source_dir}/floppybridge" \
         "${script_dir}/floppybridge-linux-baud-smoke.cpp" \
         "${source_dir}/floppybridge/SerialIO.cpp" \

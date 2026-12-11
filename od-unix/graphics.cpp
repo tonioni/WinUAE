@@ -450,6 +450,10 @@ void desktop_coords(int, int *dw, int *dh, int *x, int *y, int *w, int *h)
     unix_video_get_desktop(dw, dh, x, y, w, h);
 }
 
+int vsync_activeheight, vsync_totalheight;
+float vsync_vblank, vsync_hblank;
+int busywait;
+
 bool vsync_switchmode(int, int) { return false; }
 void vsync_clear(void) {}
 int vsync_isdone(frame_time_t*) { return 1; }

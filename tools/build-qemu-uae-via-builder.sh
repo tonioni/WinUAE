@@ -92,6 +92,7 @@ if [[ -n "${tarball}" ]]; then
     fi
     args+=( --tarball "${tarball}" )
 fi
+args+=( -- --extra-cflags=-Wno-implicit-fallthrough --extra-cflags=-Wno-unused-but-set-variable )
 
 export QEMU_UAE_WORK_DIR="${work_dir}"
 "$(builder_script "${builder_dir}")" "${args[@]}"

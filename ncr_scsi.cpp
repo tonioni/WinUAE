@@ -447,7 +447,7 @@ void cpuboard_ncr720_io_bput(uaecptr addr, uae_u32 v)
 	lsi_mmio_write(ncr->devobject.lsistate, beswap(addr), v, 1);
 }
 
-static int a4092_irq_vector(int autovector)
+int a4092_irq_vector(int autovector)
 {
 	for (int i = 0; i < MAX_DUPLICATE_EXPANSION_BOARDS; i++) {
 		const struct ncr_state *ncr = ncra4092[i];
