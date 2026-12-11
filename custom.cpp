@@ -2002,6 +2002,11 @@ static void init_beamcon0(void)
 		hbs /= 4;
 		hbe /= 4;
 		total /= 4;
+		// Keep one CCK before the measured hblank end on double-scan timings.
+		// Use beam totals, not the host-resolution-dependent doublescan flag.
+		if ((beamcon0 & BEAMCON0_VARBEAMEN) && htotal <= 164 && vtotal >= 350 && hbe > 0) {
+			hbe -= 2;
+		}
 	}
 	int hsylen = current_agnus_hslen_cck;
 	hsylen *= 2;
