@@ -2036,7 +2036,7 @@ static void init_beamcon0(void)
 		}
 	} else {
 		hbs = -(ht * 1 / 100);
-		hbe = current_agnus_hslen_cck * 2 + ht * 5 / 100;
+		hbe = current_agnus_hslen_cck * 2 + ht * 3 / 100;
 	}
 	int hsylen = current_agnus_hslen_cck;
 	hsylen *= 2;
