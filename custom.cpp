@@ -244,6 +244,7 @@ static int current_linear_vblank_lines;
 static int current_linear_vpos_vb_start, current_linear_vpos_vb_end, current_linear_vpos_vb_vsync;
 static int current_linear_vpos_temp, current_linear_hpos_temp;
 static int current_linear_temp_change;
+static int hb_change_detect;
 static int linear_vpos_values_changed;
 static bool display_redraw;
 static int display_hstart_cyclewait_start, display_hstart_cyclewait_cnt, display_hstart_cyclewait_end;
@@ -1993,15 +1994,49 @@ static void init_beamcon0(void)
 	maxvpos_display = vsync_lines;
 	int hsync_ccks2 = custom_fastmode ? maxhpos_short : hsync_ccks;
 
-	int hbs = -1, hbe = -1, hblen = 0, total = 0;
+	if (hb_change_detect >= 0) {
+		hb_change_detect = 5;
+	} else {
+		hb_change_detect = 0;
+	}
+
+	int hbs = -1, hbe = -1, hblen = 0;
+	display_hstart_cyclewait_start = 0;
+	display_hstart_cyclewait_end = 0;
+	int ht = hsync_ccks2 * 2;
 	if (currprefs.cs_hvcsync < HVSYNC_SYNCPOS && currprefs.gfx_overscanmode < OVERSCANMODE_EXTREME) {
+		int total = 0, len = 0;
 		// get hblank start and end (relative to HSYNC start)
-		denise_get_hboffsets(&hbs, &hbe, &hblen, &total);
+		denise_get_hboffsets(&hbs, &hbe, &len, &total);
+		denise_get_hbstate(true);
 		// convert to lores pixels
-		hblen /= 4;
 		hbs /= 4;
 		hbe /= 4;
-		total /= 4;
+		if (current_agnus_hslen_cck > 0) {
+			// limit horizontal blanking positioning to sane range.
+			int hbemin = current_agnus_hslen_cck * 2;
+			int hbemax = ht * 25 / 100;
+			int hbsmin = ht * 6 / 100;
+
+			if (hbemin < ht * 3 / 100) {
+				hbemin = ht * 3 / 100;
+			}
+			if (hbe > hbemax) {
+				hbe = hbemax;
+			}
+			if (hbe < hbemin) {
+				hbe = hbemin;
+			}
+			if (hbs < -hbsmin) {
+				hbs = -hbsmin;
+			}
+			if (hbs > 0) {
+				hbs = 0;
+			}
+		}
+	} else {
+		hbs = -(ht * 1 / 100);
+		hbe = current_agnus_hslen_cck * 2 + ht * 5 / 100;
 	}
 	int hsylen = current_agnus_hslen_cck;
 	hsylen *= 2;
@@ -2009,12 +2044,10 @@ static void init_beamcon0(void)
 	if (hbe < hsylen) {
 		hbe = hsylen;
 	}
-	if (hblen < 0) {
-		hblen = 0;
-	}
+	hblen = hbe - hbs;
+	maxhpos_display = ht - hblen;
 	display_hstart_cyclewait_start = hbe / 2;
 	display_hstart_cyclewait_end = -hbs / 2;
-	maxhpos_display = hsync_ccks2 * 2 - hblen;
 
 	if (currprefs.gfx_overscanmode < OVERSCANMODE_BROADCAST) {
 		// one pixel row missing from right border if OCS
@@ -2028,7 +2061,7 @@ static void init_beamcon0(void)
 			maxvpos_display--;
 		}
 	} else if (currprefs.gfx_overscanmode >= OVERSCANMODE_ULTRA) {
-		maxhpos_display = hsync_ccks2 * 2;
+		maxhpos_display = ht;
 		display_hstart_cyclewait_start = 0;
 		display_hstart_cyclewait_end = 0;
 	}
@@ -5089,8 +5122,13 @@ static void vsync_check_vsyncmode(void)
 		}
 	}
 
-	if (!current_linear_temp_change && denise_get_hbstate(false) && currprefs.cs_hvcsync < HVSYNC_SYNCPOS) {
-		current_linear_temp_change = 3;
+	// Detect horizontal blanking changes for few frames after mode change.
+	if (hb_change_detect > 0) {
+		hb_change_detect--;
+		if (!current_linear_temp_change && denise_get_hbstate(false) && currprefs.cs_hvcsync < HVSYNC_SYNCPOS) {
+			current_linear_temp_change = 3;
+			hb_change_detect = -1;
+		}
 	}
 
 	bool framesync = false;
