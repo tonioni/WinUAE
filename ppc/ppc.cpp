@@ -805,10 +805,10 @@ bool uae_ppc_cpu_unlock(void)
 	return false;
 }
 
-void uae_ppc_interrupt(bool active)
+void uae_ppc_interrupt(volatile bool *active)
 {
 	PPCLockStatus status = get_ppc_lock(PPC_RELEASE_SPINLOCK);
-	impl.external_interrupt(active);
+	impl.external_interrupt(*active);
 	release_ppc_lock(status);
 }
 

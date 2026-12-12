@@ -103,7 +103,7 @@ bool UAECALL uae_ppc_io_mem_write64(uint32_t addr, uint64_t data);
 void uae_ppc_get_model(const TCHAR **model, uint32_t *hid1);
 void uae_ppc_cpu_reboot(void);
 void uae_ppc_cpu_stop(void);
-void uae_ppc_interrupt(bool active);
+void uae_ppc_interrupt(volatile bool *active);
 void uae_ppc_cpu_lock(void);
 bool uae_ppc_cpu_unlock(void);
 void uae_ppc_reset(bool hardreset);
