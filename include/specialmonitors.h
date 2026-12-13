@@ -3,7 +3,7 @@
 
 #include "memory.h"
 
-bool emulate_specialmonitors(struct vidbuffer *src, struct vidbuffer *dst);
+bool emulate_specialmonitors(struct vidbuffer *src, struct vidbuffer *dst, bool detectonly);
 void specialmonitor_reset(void);
 void specialmonitor_update_genlock(void);
 bool specialmonitor_need_genlock(void);
