@@ -416,7 +416,6 @@ static evt_t cop1lc2_cck, cop2lc2_cck;
 static bool agnus_phsync, agnus_phblank;
 static evt_t agnus_phblank_start_tmp, agnus_phblank_start, agnus_phblank_end, agnus_hsync_start, agnus_vsync_start;
 static int hsync_ccks;
-static int current_linear_hs_hb_dist;
 static evt_t agnus_hsstrt_cck, agnus_hsstop_cck;
 static int agnus_hslen_cck, agnus_hslen_cck_prev, agnus_hslen_cck_cnt, current_agnus_hslen_cck;
 static evt_t agnus_phsstrt_cck, agnus_phsstop_cck;
@@ -10357,10 +10356,11 @@ static void check_vsyncs_fast(void)
 			count_hsyncs(hsstrt, hsstop);
 		}
 	} else {
-		agnus_hsync_start = get_cck_cycles() + 0x18;
+		agnus_hsync_start = get_cck_cycles() + 18;
+		agnus_hsstrt_cck = agnus_hsync_start;
 		count_hsyncs(18, 35);
 	}
-	agnus_hsstrt_cck = get_cck_cycles();
+	agnus_phblank_start_tmp = get_cck_cycles() + hbstrt_cck;
 	hsync_ccks = maxhpos_short;
 	if (programmed_register_accessed_v && programmed_register_accessed_h) {
 		if (hcenter < maxhpos) {
@@ -11999,7 +11999,6 @@ static void check_hsyncs_programmed(void)
 		agnus_phblank_start = agnus_phblank_start_tmp;
 		if (!agnus_vb_active) {
 			int len = get_cck_cycles_sub(agnus_phblank_end, agnus_phblank_start);
-			current_linear_hs_hb_dist = get_cck_cycles_sub(agnus_phblank_end, agnus_hsstrt_cck);
 			if (hblen_display_tmp > 0 && hblen_display_tmp == len) {
 				hblen_cnt++;
 				if (hblen_cnt > maxvpos / 8) {
