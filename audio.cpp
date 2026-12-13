@@ -1448,6 +1448,7 @@ static void zerostate(int nr, bool reset)
 #if TEST_AUDIO > 0
 	cdp->have_dat = false;
 #endif
+	cdp->ptx_cycle = 0;
 
 }
 
