@@ -11228,7 +11228,7 @@ static void do_imm_dmal(void)
 				dmal_emu_audio(&r, nr);
 				*pt += 2;
 				if (dmalbits & 1) {
-					*pt = audio_getloadpt(nr);
+					*pt = audio_getloadpt(nr, false);
 				}
 			}
 		}
@@ -12311,7 +12311,7 @@ static void handle_rga_out(void)
 				pt += 2;
 			}
 			if (r->auddat & 0x100) {
-				pt = audio_getloadpt(num);
+				pt = audio_getloadpt(num, true);
 			}
 			*r->p = pt;
 			r->pv = pt;
