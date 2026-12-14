@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <stdio.h>
@@ -634,7 +635,7 @@ static bool bridgeConfigFromPrefs(struct uae_prefs *prefs, WinUaeQtConfig *confi
     bool includeDefaults = false);
 
 static bool bridgeQuickstartPreset(void *context, int model, int config, int compatibility,
-    bool ntsc, int floppies, WinUaeQtConfig *preset)
+    bool ntsc, int floppies, WinUaeQtConfig *preset, QString *romWarning)
 {
     if (!context || !preset) {
         return false;
@@ -648,7 +649,17 @@ static bool bridgeQuickstartPreset(void *context, int model, int config, int com
     temp->romfile[0] = temp->romextfile[0] = temp->romextfile2[0] = 0;
     temp->cartfile[0] = temp->flashfile[0] = 0;
     // A missing ROM must not prevent displaying the machine's hardware preset.
-    built_in_prefs(temp.get(), model, config, compatibility, 0);
+    // With romWarning, collect the message win32 shows for a missing ROM.
+    std::string warning;
+    if (romWarning) {
+        romWarning->clear();
+        unix_gui_message_capture(&warning);
+    }
+    built_in_prefs(temp.get(), model, config, compatibility, romWarning ? 1 : 0);
+    if (romWarning) {
+        unix_gui_message_capture(nullptr);
+        *romWarning = QString::fromLocal8Bit(warning.c_str());
+    }
     // Resolve CPU constraints as the core does before running the machine.
     // In particular, a fast A3000 preset must not retain the previous MMU.
     fixup_cpu(temp.get());

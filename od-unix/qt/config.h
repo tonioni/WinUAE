@@ -34,7 +34,6 @@ public:
     bool save(const QString &path, QString *error = nullptr) const;
 
     QStringList commandArguments() const;
-    QStringList validateForLaunch() const;
 
 private:
     struct DocumentLine {

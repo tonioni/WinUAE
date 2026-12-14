@@ -370,12 +370,3 @@ QStringList WinUaeQtConfig::commandArguments() const
     }
     return args;
 }
-
-QStringList WinUaeQtConfig::validateForLaunch() const
-{
-    QStringList errors;
-    if (value(QStringLiteral("kickstart_rom_file")).trimmed().isEmpty()) {
-        errors << QStringLiteral("Main ROM file is required.");
-    }
-    return errors;
-}
