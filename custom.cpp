@@ -10023,7 +10023,7 @@ static void handle_dmal(void)
 		if (agnus_dmal_shifter & (DMAL_DSK0 | DMAL_DSK1 | DMAL_DSK2)) {
 			for (int nr = 0; nr < 3; nr++) {
 				if (agnus_dmal_shifter & (DMAL_DSK0 << nr)) {
-					uaecptr *pt = disk_getpt();
+					uaecptr *pt = disk_getpt(true);
 					// second bit is read/write
 					rga = write_rga_alloc(RGA_SLOT_IN, CYCLE_DISK, paula_dmal_2nd_bit ? 0x26 : 0x08, pt, agnus_dmal_alloc);
 					rga->dskdat = (paula_dmal_2nd_bit ? 0x100 : 0) | nr;
@@ -11241,7 +11241,7 @@ static void do_imm_dmal(void)
 			if (dmalbits & 2) {
 				int w = (dmalbits & 1) != 0;
 				struct rgabuf r = { 0 };
-				uaecptr *pt = disk_getpt();
+				uaecptr *pt = disk_getpt(false);
 				r.pv = *pt;
 				if (dmal_emu_disk(&r, nr, w, true)) {
 					*pt += 2;
