@@ -21252,7 +21252,7 @@ static void values_to_hw3ddlg (HWND hDlg, bool initdialog)
 	if (filter_nativertg == GF_RTG) {
 		workprefs.gf[filter_nativertg].gfx_filter_blanking = 1;
 	}
-	CheckDlgButton(hDlg, IDC_FILTERBLANKING, workprefs.gf[filter_nativertg].gfx_filter_blanking);
+	CheckDlgButton(hDlg, IDC_FILTERBLANKING, workprefs.gf[filter_nativertg].gfx_filter_blanking > 0);
 }
 
 static void values_from_hw3ddlg (HWND hDlg)
@@ -21600,7 +21600,7 @@ static INT_PTR CALLBACK hw3dDlgProc (HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
 			}
 			break;
 		case IDC_FILTERBLANKING:
-			workprefs.gf[filter_nativertg].gfx_filter_blanking = ischecked(hDlg, IDC_FILTERBLANKING);
+			workprefs.gf[filter_nativertg].gfx_filter_blanking = ischecked(hDlg, IDC_FILTERBLANKING) ? 1 : 0;
 		break;
 
 		case IDC_FILTERHZV:
@@ -21754,7 +21754,7 @@ static INT_PTR CALLBACK hw3dDlgProc (HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
 							workprefs.gf[filter_nativertg].gfx_filter_blanking = 1;
 							break;
 							default:
-							workprefs.gf[filter_nativertg].gfx_filter_blanking = 0;
+							workprefs.gf[filter_nativertg].gfx_filter_blanking = -1;
 							break;
 						}
 						values_to_hw3ddlg (hDlg, false);

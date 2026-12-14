@@ -865,7 +865,7 @@ void check_custom_limits(void)
 		denise_vblank_extra_bottom[1] = visible_bottom_stop >> vshift;
 	}
 
-	if (currprefs.gfx_overscanmode < OVERSCANMODE_OVERSCAN || fd->gfx_filter_blanking) {
+	if (currprefs.gfx_overscanmode < OVERSCANMODE_OVERSCAN || fd->gfx_filter_blanking > 0) {
 		denise_vblank_extra_top[1] = denise_vblank_extra_top[0];
 		denise_vblank_extra_bottom[1] = denise_vblank_extra_bottom[0];
 		denise_hblank_extra_left[1] = denise_hblank_extra_left[0];
@@ -895,7 +895,7 @@ void set_custom_limits (int w, int h, int dx, int dy)
 		dy = 0;
 	}
 #ifdef WITH_SPECIALMONITORS
-	if (specialmonitor_uses_control_lines() || (!fd->gfx_filter_blanking && currprefs.gfx_overscanmode >= OVERSCANMODE_OVERSCAN)) {
+	if (specialmonitor_uses_control_lines() || (fd->gfx_filter_blanking <= 0 && currprefs.gfx_overscanmode >= OVERSCANMODE_OVERSCAN)) {
 		w = -1;
 		h = -1;
 	}
