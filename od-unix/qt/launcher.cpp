@@ -5673,10 +5673,33 @@ public:
         presetControlsReady = true;
         resetDefaults();
         navigation->setCurrentItem(navigationItemForPage(lastNavigationPageIndex, quickstartPage));
+        bool configLoaded = false;
         if (!initialConfigPath.isEmpty()) {
-            if (loadConfig(initialConfigPath)) {
+            configLoaded = loadConfig(initialConfigPath);
+            if (configLoaded) {
                 setLoadedConfigDisplayPath(displayConfigPath);
             }
+        }
+        if (!configLoaded) {
+            // loadConfig() fills the ROM dropdowns. Without a config, list the
+            // ROMs from the startup scan, which always include the built-in
+            // ones such as AROS, as win32 does.
+            populateRomCombos();
+        }
+        // win32 checks the Quickstart model's ROMs when its GUI first opens at
+        // startup in Quickstart mode, not when it opens during emulation (only
+        // that one has runtime callbacks). Wait until this window is shown.
+        // The macOS app smoke test starts without ROMs and closes this window
+        // after a delay, which a modal warning would block.
+        static bool quickstartRomsChecked;
+        if (!quickstartRomsChecked && !hardwareProvider.pollHostWindowEvents
+            && !qEnvironmentVariableIsSet("WINUAE_MACOS_APP_SMOKE")) {
+            quickstartRomsChecked = true;
+            QTimer::singleShot(0, this, [this]() {
+                if (quickstartMode->isChecked()) {
+                    warnMissingQuickstartRoms();
+                }
+            });
         }
         if (hardwareProvider.pollHostWindowEvents) {
             QTimer *timer = new QTimer(this);
@@ -6376,11 +6399,14 @@ private:
         drives->addStretch();
         root->addWidget(groupBox(QStringLiteral("Emulated Drives"), drives), 1);
 
+        // Like win32, warn about missing ROMs when the model or configuration
+        // changes. Programmatic changes block these signals or run while
+        // quickstartUpdating is set.
         connect(quickModel, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
             refreshQuickstartConfigurationChoices();
-            applyQuickstartSelectionToUi();
+            applyQuickstartSelectionToUi(true);
         });
-        connect(quickConfiguration, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { applyQuickstartSelectionToUi(); });
+        connect(quickConfiguration, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { applyQuickstartSelectionToUi(true); });
         connect(compatibility, &QSlider::valueChanged, this, [this]() { applyQuickstartSelectionToUi(); });
         connect(quickstartSetConfig, &QPushButton::clicked, this, [this]() { applyQuickstartSelectionToUi(); });
         connect(quickstartMode, &QCheckBox::toggled, this, [this](bool checked) {
@@ -6513,7 +6539,7 @@ private:
         refreshHardwareInfoPage();
     }
 
-    void applyQuickstartSelectionToUi()
+    void applyQuickstartSelectionToUi(bool romCheck = false)
     {
         if (quickstartUpdating || !presetControlsReady || !hardwareProvider.quickstartPreset) {
             return;
@@ -6522,12 +6548,38 @@ private:
         if (!choice) {
             return;
         }
-        const QScopedValueRollback<bool> updating(quickstartUpdating, true);
+        QString romWarning;
+        {
+            const QScopedValueRollback<bool> updating(quickstartUpdating, true);
+            WinUaeQtConfig preset;
+            if (hardwareProvider.quickstartPreset(hardwareProvider.context, choice->model,
+                    qMax(0, quickConfiguration->currentIndex()), compatibility->value(),
+                    ntsc->isChecked(), enabledFloppyCount(), &preset,
+                    romCheck ? &romWarning : nullptr)) {
+                applyCorePreset(preset, true);
+            }
+        }
+        if (!romWarning.isEmpty()) {
+            QMessageBox::warning(this, windowTitle(), romWarning);
+        }
+    }
+
+    // Show win32's "ROM required" message if the Quickstart model's ROMs are
+    // missing, without applying the preset again. Without them the core
+    // starts the built-in AROS ROM.
+    void warnMissingQuickstartRoms()
+    {
+        const QuickstartModelChoice *choice = quickstartModelChoiceByDisplay(quickModel->currentText());
+        if (!choice || !hardwareProvider.quickstartPreset) {
+            return;
+        }
         WinUaeQtConfig preset;
-        if (hardwareProvider.quickstartPreset(hardwareProvider.context, choice->model,
-                qMax(0, quickConfiguration->currentIndex()), compatibility->value(),
-                ntsc->isChecked(), enabledFloppyCount(), &preset)) {
-            applyCorePreset(preset, true);
+        QString romWarning;
+        hardwareProvider.quickstartPreset(hardwareProvider.context, choice->model,
+            qMax(0, quickConfiguration->currentIndex()), compatibility->value(),
+            ntsc->isChecked(), enabledFloppyCount(), &preset, &romWarning);
+        if (!romWarning.isEmpty()) {
+            QMessageBox::warning(this, windowTitle(), romWarning);
         }
     }
 
@@ -11935,6 +11987,15 @@ private:
         return roms.size();
     }
 
+    // Returns how many main ROMs were listed.
+    int populateRomCombos()
+    {
+        const int found = populateRomCombo(romFile, WINUAE_QT_ROM_KIND_MAIN);
+        populateRomCombo(extendedRomFile, WINUAE_QT_ROM_KIND_EXTENDED);
+        populateRomCombo(cartFile, WINUAE_QT_ROM_KIND_CARTRIDGE);
+        return found;
+    }
+
     void rescanRomPathCandidates(bool showResult)
     {
         // Push the current System ROMs path into the core and rescan it into the
@@ -11948,9 +12009,7 @@ private:
             hardwareProvider.rescanRoms(hardwareProvider.context);
         }
 
-        const int found = populateRomCombo(romFile, WINUAE_QT_ROM_KIND_MAIN);
-        populateRomCombo(extendedRomFile, WINUAE_QT_ROM_KIND_EXTENDED);
-        populateRomCombo(cartFile, WINUAE_QT_ROM_KIND_CARTRIDGE);
+        const int found = populateRomCombos();
 
         if (showResult) {
             if (found == 0) {
@@ -18022,14 +18081,9 @@ private:
 
     void requestStart(bool hardReset, WinUaeQtLauncherStatus status)
     {
+        // An empty Kickstart is allowed: the core then starts the built-in
+        // AROS ROM, as with the win32 GUI.
         const WinUaeQtConfig config = mergedConfig();
-        const QStringList validationErrors = config.validateForLaunch();
-        if (!validationErrors.isEmpty()) {
-            QMessageBox::warning(this, windowTitle(), validationErrors.join(QLatin1Char('\n')));
-            navigation->setCurrentItem(navigation->topLevelItem(4));
-            return;
-        }
-
         result.status = status;
         result.hardReset = hardReset;
         result.config = config;

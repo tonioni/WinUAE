@@ -19,6 +19,7 @@
 #include "inputdevice.h"
 #include "gui.h"
 #include "registry.h"
+#include "romscan.h"
 #include "target.h"
 #include "target_main.h"
 #include "savestate.h"
@@ -27,6 +28,7 @@
 
 #ifdef WINUAE_UNIX_WITH_INTEGRATED_QT_UI
 #include <atomic>
+#include <string>
 #include "qt/launcher_bridge.h"
 #endif
 
@@ -601,14 +603,40 @@ int translate_message(int msg, TCHAR *out)
         case NUMSG_MODRIP_SAVE:
             _tcscpy(out, _T("Module/packed data found\n%s\nStart address %08.8X, Size %d bytes\n'%s'\nWould you like to save it?"));
             return 1;
+        // win32 IDS_NUMSG_ROMNEED/IDS_NUMSG_EXPROMNEED, used by romwarning().
+        case NUMSG_ROMNEED:
+            _tcscpy(out, _T("One of the following system ROMs is required:\n\n%s\n\nCheck the System ROM path in the Paths panel and click Rescan ROMs."));
+            return 1;
+        case NUMSG_EXPROMNEED:
+            _tcscpy(out, _T("One of the following expansion boot ROMs is required:\n\n%s\n\nCheck the System ROM path in the Paths panel and click Rescan ROMs."));
+            return 1;
         default:
             out[0] = 0;
             return 0;
     }
 }
+static thread_local std::string *gui_message_capture_target;
+
+void unix_gui_message_capture(std::string *out)
+{
+    gui_message_capture_target = out;
+}
+
 void gui_message(const TCHAR *format, ...)
 {
     va_list ap;
+    if (gui_message_capture_target) {
+        TCHAR msg[4096];
+        va_start(ap, format);
+        _vsntprintf(msg, sizeof msg / sizeof(TCHAR), format, ap);
+        va_end(ap);
+        msg[(sizeof msg / sizeof(TCHAR)) - 1] = 0;
+        if (!gui_message_capture_target->empty()) {
+            gui_message_capture_target->append("\n\n");
+        }
+        gui_message_capture_target->append(msg);
+        return;
+    }
     va_start(ap, format);
     vfprintf(stderr, format, ap);
     fputc('\n', stderr);

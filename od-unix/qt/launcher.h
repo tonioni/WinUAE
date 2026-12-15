@@ -154,8 +154,10 @@ struct WinUaeQtHardwareInfoProvider {
     QVector<WinUaeQtRomChoice> (*romList)(void *context, int kind) = nullptr;
     // Force a rescan of the configured ROM search paths into the shared romlist.
     void (*rescanRoms)(void *context) = nullptr;
+    // With romWarning, also check the model's ROMs as win32 load_quickstart()
+    // does and return the core's "ROM required" message (empty if all found).
     bool (*quickstartPreset)(void *context, int model, int config, int compatibility,
-        bool ntsc, int floppies, WinUaeQtConfig *preset) = nullptr;
+        bool ntsc, int floppies, WinUaeQtConfig *preset, QString *romWarning) = nullptr;
     bool (*chipsetPreset)(void *context, const WinUaeQtConfig::Settings &settings,
         const QString &compatible, WinUaeQtConfig *preset) = nullptr;
     void (*hardfileInfo)(void *context, const QString &path, WinUaeQtHardfileInfo *info) = nullptr;
