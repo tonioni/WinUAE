@@ -263,6 +263,7 @@ static bool graphicsbuffer_retry;
 static int cia_hsync;
 static int nosignal_cnt, nosignal_status;
 static bool nosignal_trigger;
+static bool nosignal_first;
 static bool syncs_stopped;
 int display_reset;
 static bool initial_frame;
@@ -5175,7 +5176,8 @@ static void vsync_check_vsyncmode(void)
 	}
 
 	// if no sync condition, wait until sync is back before recalculating display
-	if (!nosignal_cnt && !nosignal_trigger) {
+	if ((!nosignal_cnt && !nosignal_trigger) || ((nosignal_cnt || nosignal_trigger) && nosignal_first)) {
+		nosignal_first = false;
 		if (framesync) {
 			compute_framesync();
 			devices_syncchange();
@@ -5325,16 +5327,17 @@ static void handle_nosignal(void)
 	if (nosignal_trigger) {
 		struct amigadisplay *ad = &adisplays[0];
 		nosignal_trigger = false;
+		nosignal_first = true;
 		resetfulllinestate();
 		if (!nosignal_cnt) {
 			denise_clearbuffers();
 			vsync_lines = maxvpos + lof_store;
-			agnus_vsync_start = get_cck_cycles();
 			linear_vpos_prev[2] = vsync_lines;
 			linear_vpos_prev[1] = vsync_lines;
 			linear_vpos_prev[0] = vsync_lines;
 			check_display_mode_change();
 			vsync_check_vsyncmode();
+			nosignal_first = false;
 		}
 		if (!ad->specialmonitoron) {
 			if (currprefs.gfx_monitorblankdelay > 0) {
