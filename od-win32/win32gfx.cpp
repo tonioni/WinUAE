@@ -3628,8 +3628,8 @@ retry:
 		if (errv > 0) {
 			// GDI but fullscreen/not supported
 			if (errv == 2 && currprefs.gfx_api == 0) {
-				if (!(retrymask & (1 << 2))) {
-					retrymask |= 1 << 2;
+				if (!(retrymask & (1 << 1))) {
+					retrymask |= (1 << 1) | (1 << 2);
 					write_log(_T("Retrying: D3D11, ERR=%s\n"), err);
 					changed_prefs.gfx_api = currprefs.gfx_api = 2;
 					update_gfxparams(mon);
@@ -3638,8 +3638,8 @@ retry:
 			}
 			// D3D9 but not supported
 			if (errv == 1 && currprefs.gfx_api == 1) {
-				if (!(retrymask & (1 << 2))) {
-					retrymask |= 1 << 2;
+				if (!(retrymask & (1 << 1))) {
+					retrymask |= (1 << 1) | (1 << 2);
 					write_log(_T("Retrying: D3D11, ERR=%s\n"), err);
 					changed_prefs.gfx_api = currprefs.gfx_api = 2;
 					update_gfxparams(mon);
@@ -3655,7 +3655,7 @@ retry:
 			// D3D11 but not supported
 			if (errv == 1 && currprefs.gfx_api == 2) {
 				if (!(retrymask & (1 << 1))) {
-					retrymask |= 1 << 1;
+					retrymask |= (1 << 1) | (1 << 2);
 					write_log(_T("Retrying: D3D9, ERR=%s\n"), err);
 					changed_prefs.gfx_api = currprefs.gfx_api = 1;
 					update_gfxparams(mon);
@@ -3670,7 +3670,7 @@ retry:
 					update_gfxparams(mon);
 					goto retry;
 				} else if (!(retrymask & (1 << 1))) {
-					retrymask |= 1 << 1;
+					retrymask |= (1 << 1) | (1 << 2);
 					write_log(_T("Retrying: D3D9, ERR=%s\n"), err);
 					changed_prefs.gfx_api = currprefs.gfx_api = 1;
 					update_gfxparams(mon);
