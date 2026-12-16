@@ -2053,66 +2053,43 @@ extern bool beamracer_debug;
 
 static bool specialmonitor_not_blanked(void)
 {
-	if (currprefs.monitoremu == MONITOREMU_A2024) {
-		return true;
-	}
-	return false;
+	return specialmonitor_a2024_active();
 }
 
-static void denise_flush_blanks(struct vidbuffer *vb, bool specialmonitor)
+static void blank_output_row(struct vidbuffer *vb, int y)
 {
-	if (specialmonitor_not_blanked() && specialmonitor) {
-		blankline_state_count = 0;
+	if (y < 0 || y >= vb->outheight) {
 		return;
 	}
+	uae_u8 *p = get_row(vb, y);
+	if (p == row_tmp8) {
+		return;
+	}
+	memset(p, DEBUG_TVOVERSCAN_V_GRAYSCALE, vb->outwidth * sizeof(uae_u32));
+}
+
+// Hidden lines are queued only when finish_drawing_frame() runs a video port
+// adapter; it blanks them after the adapter has read the frame.
+static bool denise_defer_blanks(void)
+{
+	return currprefs.monitoremu && currprefs.gfx_overscanmode < OVERSCANMODE_ULTRA;
+}
+
+static void denise_flush_blanks(struct vidbuffer *vb)
+{
+	// Blank the rows blankline() would have blanked: get_line() draws every
+	// line type at ypos (calculate_linetype() already placed upper and lower
+	// fields), and only nln_doubled also draws ypos + 1.
 	for (int i = 0; i < blankline_state_count; i++) {
 		struct blankline_state *bs = &blanklines[i];
-		switch (bs->how)
-		{
-			case nln_doubled:
-			{
-				uae_u8 *p = get_row(vb, bs->ypos);
-				if (p) {
-					uae_u8 *pe = p + vb->outwidth * sizeof(uae_u32);
-					memset(p, DEBUG_TVOVERSCAN_V_GRAYSCALE, pe - p);
-				}
-				if (bs->ypos + 1 < vb->outheight) {
-					p = get_row(vb, bs->ypos + 1);
-					uae_u8 *pe = p + vb->outwidth * sizeof(uae_u32);
-					memset(p, DEBUG_TVOVERSCAN_V_GRAYSCALE, pe - p);
-				}
-			}
-			break;
-			case nln_normal:
-			{
-				uae_u8 *p = get_row(vb, bs->ypos);
-				if (p) {
-					uae_u8 *pe = p + vb->outwidth * sizeof(uae_u32);
-					memset(p, DEBUG_TVOVERSCAN_V_GRAYSCALE, pe - p);
-				}
-			}
-			break;
-			case nln_upper:
-			{
-				uae_u8 *p = get_row(vb, bs->ypos);
-				if (p) {
-					uae_u8 *pe = p + vb->outwidth * sizeof(uae_u32);
-					memset(p, DEBUG_TVOVERSCAN_V_GRAYSCALE, pe - p);
-				}
-			}
-			break;
-			case nln_lower:
-			{
-				if (bs->ypos + 1 < vb->outheight) {
-					uae_u8 *p = get_row(vb, bs->ypos + 1);
-					uae_u8 *pe = p + vb->outwidth * sizeof(uae_u32);
-					memset(p, DEBUG_TVOVERSCAN_V_GRAYSCALE, pe - p);
-				}
-			}
-			break;
+		if (bs->how == nln_none) {
+			continue;
+		}
+		blank_output_row(vb, bs->ypos);
+		if (bs->how == nln_doubled) {
+			blank_output_row(vb, bs->ypos + 1);
 		}
 	}
-	blankline_state_count = 0;
 }
 
 static void setnativeposition(struct vidbuffer *vb, int monid)
@@ -2199,9 +2176,22 @@ static void finish_drawing_frame(bool drawlines)
 		} else {
 			m_out = vbout;
 		}
-		setspecialmonitorpos(m_out, currprefs.monitoremu_mon);
+		// Positions follow the source frame; a separate output monitor keeps its own size.
+		int m_out_width = m_out->outwidth;
+		int m_out_height = m_out->outheight;
+		setspecialmonitorpos(m_out, monid);
+		if (multimon) {
+			m_out->outwidth = m_out_width;
+			m_out->outheight = m_out_height;
+		}
 		if (locked && emulate_specialmonitors(m_in, m_out, false)) {
-			denise_flush_blanks(m_out, true);
+			if (!specialmonitor_not_blanked()) {
+				denise_flush_blanks(m_out);
+			}
+			if (multimon) {
+				// the native picture was copied before the adapter read it
+				denise_flush_blanks(vbout);
+			}
 			if (!m_in->hardwiredpositioning) {
 				setnativeposition(m_out, currprefs.monitoremu_mon);
 			}
@@ -2212,15 +2202,17 @@ static void finish_drawing_frame(bool drawlines)
 			}
 		} else {
 			need_genlock_data = false;
+			// Copy before compute_framesync(): it ends drawing and unlocks the output.
+			denise_flush_blanks(vbin);
+			vbcopy(vbout, vbin);
+			vbcopied = true;
 			if (admon->specialmonitoron) {
 				admon->specialmonitoron = false;
 				m_in->hardwiredpositioning = false;
 				compute_framesync();
 			}
-			denise_flush_blanks(vbin, false);
-			vbcopy(vbout, vbin);
-			vbcopied = true;
 		}
+		blankline_state_count = 0;
 		if (multimon && locked) {
 			unlockscr(m_out, -1, -1);
 			render_screen(m_out->monitor_id, 1, true);
@@ -6486,18 +6478,22 @@ static void blankline(void)
 	}
 }
 
-static void markblankline(int pos, enum nln_how how)
+// Lines hidden by TV overscan are blanked after a video port adapter has
+// decoded the frame, so the adapter still sees their control data.
+// Returns true when the line was blanked immediately (no adapter active).
+static bool markblankline(int pos, enum nln_how how)
 {
-	if (!currprefs.monitoremu) {
+	if (!denise_defer_blanks()) {
 		blankline();
-		return;
+		return true;
 	}
 	if (blankline_state_count >= MAX_BLANKLINE_STATES) {
-		return;
+		return false;
 	}
 	struct blankline_state *bs = &blanklines[blankline_state_count++];
 	bs->ypos = pos;
 	bs->how = how;
+	return false;
 }
 
 static void draw_denise_line(int gfx_ypos, enum nln_how how, uae_u32 linecnt, int startpos, int startcycle, int endcycle, int skip_start, int skip_end, int dtotal,
@@ -7797,8 +7793,8 @@ void draw_denise_border_line_fast(int gfx_ypos, bool blank, enum nln_how how, st
 		return;
 	}
 	bool hiddenblank = this_line->linear_vpos >= denise_vblank_extra_bottom[1] || this_line->linear_vpos < denise_vblank_extra_top[1];
-	if (hiddenblank) {
-		markblankline(gfx_ypos, how);
+	if (hiddenblank && markblankline(gfx_ypos, how)) {
+		return;
 	}
 
 	uae_u32 *buf1p = buf1;
@@ -7928,8 +7924,8 @@ void draw_denise_bitplane_line_fast(int gfx_ypos, enum nln_how how, struct lines
 		return;
 	}
 	bool hiddenblank = this_line->linear_vpos >= denise_vblank_extra_bottom[1] || this_line->linear_vpos < denise_vblank_extra_top[1];
-	if (hiddenblank) {
-		markblankline(gfx_ypos, how);
+	if (hiddenblank && markblankline(gfx_ypos, how)) {
+		return;
 	}
 
 	uae_u32 *buf1p = buf1;

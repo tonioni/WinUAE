@@ -100,6 +100,14 @@ static bool specialmonitor_setresolution(struct vidbuffer *src, struct vidbuffer
 		src->outwidth = width;
 		src->outheight = height;
 		src->hardwiredpositioning = !nativeposition;
+	} else {
+		// target_graphics_buffer_update() sizes a monitor from its inbuffer;
+		// the source frame on the main monitor keeps its own size.
+		struct vidbuffer *dstin = adisplays[dst->monitor_id].gfxvidinfo.inbuffer;
+		if (dstin) {
+			dstin->outwidth = width;
+			dstin->outheight = height;
+		}
 	}
 	dst->outwidth = width;
 	dst->outheight = height;
@@ -712,7 +720,7 @@ static bool do_dctv(struct vidbuffer *src, struct vidbuffer *dst, bool detectonl
 	if (interlace_seen) {
 		if (currprefs.gfx_iscanlines) {
 			v = dctv(src, dst, false, lof_store ? 1 : 0, detectonly);
-			if (v && currprefs.gfx_iscanlines >= 2)
+			if (v && !detectonly && currprefs.gfx_iscanlines >= 2)
 				blank_generic(src, dst, lof_store ? 0 : 1);
 		} else {
 			v = dctv(src, dst, false, 0, detectonly);
@@ -1203,7 +1211,7 @@ static bool do_firecracker24(struct vidbuffer *src, struct vidbuffer *dst, bool 
 	if (interlace_seen) {
 		if (currprefs.gfx_iscanlines) {
 			v = firecracker24(src, dst, false, lof_store ? 1 : 0, detectonly);
-			if (v && currprefs.gfx_iscanlines >= 2)
+			if (v && !detectonly && currprefs.gfx_iscanlines >= 2)
 				blank_generic(src, dst, lof_store ? 0 : 1);
 		} else {
 			v = firecracker24(src, dst, false, 0, detectonly);
@@ -1543,7 +1551,7 @@ static bool do_avideo(struct vidbuffer *src, struct vidbuffer *dst, bool detecto
 	if (interlace_seen) {
 		if (currprefs.gfx_iscanlines) {
 			v = avideo(src, dst, false, lof, lof, detectonly);
-			if (v && currprefs.gfx_iscanlines >= 2)
+			if (v && !detectonly && currprefs.gfx_iscanlines >= 2)
 				blank_generic(src, dst, !lof);
 		} else {
 			v = avideo(src, dst, false, 0, 0, detectonly);
@@ -1759,7 +1767,9 @@ static bool ham_e(struct vidbuffer *src, struct vidbuffer *dst, bool doublelines
 				oddeven = 0;
 			}
 
-			if (oddeven) {
+			// A detection pass may run on an unlocked output: never draw.
+			// Before the cookie is found there is no palette or mode to update.
+			if (oddeven && !detectonly) {
 				if (getpalette) {
 					graffiti_palette[pcnt] = val;
 					pcnt++;
@@ -1881,7 +1891,7 @@ static bool do_hame(struct vidbuffer *src, struct vidbuffer *dst, bool detectonl
 	if (interlace_seen) {
 		if (currprefs.gfx_iscanlines) {
 			v = ham_e(src, dst, false, lof_store ? 1 : 0, detectonly);
-			if (v && currprefs.gfx_iscanlines >= 2)
+			if (v && !detectonly && currprefs.gfx_iscanlines >= 2)
 				blank_generic(src, dst, lof_store ? 0 : 1);
 		} else {
 			v = ham_e(src, dst, false, 0, detectonly);
@@ -3219,6 +3229,9 @@ static bool opalvision(struct vidbuffer *src, struct vidbuffer *dst, bool double
 				// past the last visible pixel: decode only, do not draw
 				d = d2 = s = s2 = NULL;
 				s_genlock = NULL;
+			} else if (detectonly) {
+				// a detection pass may run on an unlocked output: decode only
+				d = d2 = NULL;
 			}
 
 			if (!oddeven) {
@@ -3678,6 +3691,9 @@ static bool opalvision(struct vidbuffer *src, struct vidbuffer *dst, bool double
 				}
 				if (c[15])
 					write_log(_T("UNIMPLEMENTED BITS!\n"));
+				if (detectonly) {
+					return true;
+				}
 				opal->wren = c[4] != 0;
 				opal->colcopro = c[5] != 0;
 				opal->bank_field = c[11];
@@ -3719,7 +3735,7 @@ static bool do_opalvision(struct vidbuffer *src, struct vidbuffer *dst, int line
 	if (interlace_seen) {
 		if (currprefs.gfx_iscanlines) {
 			v = opalvision(src, dst, false, lof_store ? 1 : 0, line, opal, detectonly);
-			if (v && currprefs.gfx_iscanlines >= 2)
+			if (v && !detectonly && currprefs.gfx_iscanlines >= 2)
 				blank_generic(src, dst, lof_store ? 0 : 1);
 		} else {
 			v = opalvision(src, dst, false, 0, line, opal, detectonly);
@@ -3822,6 +3838,13 @@ bool specialmonitor_need_genlock(void)
 	if (currprefs.genlock_image && (currprefs.genlock || currprefs.genlock_effects))
 		return true;
 	return false;
+}
+
+// A2024 assembles its panels at other rows than the source lines, so native
+// row blanking must not touch its output, whether configured or autodetected.
+bool specialmonitor_a2024_active(void)
+{
+	return currprefs.monitoremu == MONITOREMU_A2024 || monitor == MONITOREMU_A2024;
 }
 
 bool specialmonitor_uses_control_lines(void)
