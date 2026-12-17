@@ -2089,6 +2089,9 @@
     <ClCompile Include="..\..\od-generic\bsdsocket_netdb.cpp">
       <Filter>common</Filter>
     </ClCompile>
+    <ClCompile Include="..\legacy_kernel32.c">
+      <Filter>win32</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="..\resources\35floppy.ico">
@@ -2291,5 +2294,10 @@
     <CustomBuild Include="..\fpux86_80.asm">
       <Filter>nasm</Filter>
     </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="..\legacy_pointers.asm">
+      <Filter>win32</Filter>
+    </MASM>
   </ItemGroup>
 </Project>
