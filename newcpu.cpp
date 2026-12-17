@@ -6153,7 +6153,9 @@ static void m68k_run_3ce (void)
 					extracycles++;
 					if (extracycles >= 4) {
 						extracycles = 0;
-						x_do_cycles(CYCLE_UNIT);
+						// Use the configured 68060 CPU clock for cache-only
+						// instructions. Keep the existing 68040 approximation.
+						x_do_cycles(currprefs.cpu_model == 68060 ? 4 * cpucycleunit : CYCLE_UNIT);
 					}
 				}
 
