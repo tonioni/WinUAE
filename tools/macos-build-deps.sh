@@ -184,7 +184,9 @@ run_ffmpeg_build() {
 patch_qtbase_source() {
     local header="${qt_source}/src/corelib/thread/qyieldcpu.h"
     if [[ -f "${header}" ]] && grep -q "__yield();" "${header}" && ! grep -q "arm_acle.h" "${header}"; then
-        perl -0pi -e 's/(#include <QtCore\/qtconfigmacros\.h>\n)/$1\n#if defined(__has_include)\n#  if __has_include(<arm_acle.h>)\n#    include <arm_acle.h>\n#  endif\n#endif\n/' "${header}"
+        # Xcode's clang ships arm_acle.h for every target, but it only
+        # compiles for ARM, so x86_64 builds must not pull it in.
+        perl -0pi -e 's/(#include <QtCore\/qtconfigmacros\.h>\n)/$1\n#if (defined(__arm__) || defined(__aarch64__)) && defined(__has_include)\n#  if __has_include(<arm_acle.h>)\n#    include <arm_acle.h>\n#  endif\n#endif\n/' "${header}"
     fi
 
     local simd="${qt_source}/src/corelib/global/qsimd.cpp"
