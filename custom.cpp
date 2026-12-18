@@ -12993,15 +12993,16 @@ void do_cycles_ce(int cycles)
 	extra_cycle = cycles;
 }
 
+// CPU time already charged but not yet advanced by a full chipset cycle.
+int ce020_cycle_remainder;
 void do_cycles_ce020(int cycles)
 {
 #if 0
 	evt_t cc;
 #endif
-	static int extra;
 
-	cycles += extra;
-	extra = 0;
+	cycles += ce020_cycle_remainder;
+	ce020_cycle_remainder = 0;
 	if (!cycles) {
 		return;
 	}
@@ -13012,7 +13013,7 @@ void do_cycles_ce020(int cycles)
 		do_cck(true);
 		cycles -= CYCLE_UNIT;
 	}
-	extra += cycles;
+	ce020_cycle_remainder += cycles;
 #if 0
 	if (cycles > 0) {
 		cc = get_cycles();
