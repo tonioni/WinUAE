@@ -13259,8 +13259,10 @@ private:
             }
         }
         const bool cycleExact = chipsetCycleExact && chipsetCycleExact->isChecked();
+        const bool fastestSelected = cpuSpeedButtons && cpuSpeedButtons->checkedId() > 0;
         if (cpuSpeed) {
             cpuSpeed->setEnabled(!cycleExact);
+            cpuSpeed->setMaximum(fastestSelected ? 0 : 50);
         }
         if (cpuSpeedLabel) {
             cpuSpeedLabel->setEnabled(!cycleExact);
