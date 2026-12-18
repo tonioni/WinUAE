@@ -4872,15 +4872,22 @@ static bool framewait(void)
 		evt_t tnow = read_processor_time();
 		idletime += tnow - start;
 		curr_time = tnow;
+		// Keep small host scheduling overruns from accumulating into clock drift.
+		// Use the same discontinuity threshold as rpt_vsync.
+		frame_time_t adjust = 0;
+		if (currprefs.cpu_memory_cycle_exact && !currprefs.cpu_thread && !currprefs.turbo_emulation &&
+			curr_time > vsyncwaittime && curr_time - vsyncwaittime < syncbase) {
+			adjust = curr_time - vsyncwaittime;
+		}
 		vsyncmintime = curr_time;
-		vsyncmaxtime = vsyncwaittime = curr_time + vstb;
+		vsyncmaxtime = vsyncwaittime = curr_time + vstb - adjust;
 		if (frame_rendered) {
 			show_screen(0, 0);
 			t += read_processor_time() - curr_time;
 		}
 		t += frameskipt_avg;
 
-		vsynctimeperline = (vstb - t) / FRAMEWAIT_SPLIT;
+		vsynctimeperline = (vstb - t - adjust) / FRAMEWAIT_SPLIT;
 		if (vsynctimeperline < 1) {
 			vsynctimeperline = 1;
 		} else if (vsynctimeperline > vstb / FRAMEWAIT_SPLIT) {
