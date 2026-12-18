@@ -161,8 +161,9 @@ static uae_u16 fake_mmusr_030;
 static struct cache020 caches020[CACHELINES020];
 static struct cache030 icaches030[CACHELINES030];
 static struct cache030 dcaches030[CACHELINES030];
-static int icachelinecnt, icachehalfline;
-static int dcachelinecnt;
+// Replacement counters wrap naturally; only the low two bits select a way.
+static uae_u32 icachelinecnt, dcachelinecnt;
+static int icachehalfline;
 static struct cache040 icaches040[CACHESETS060];
 static struct cache040 dcaches040[CACHESETS060];
 static uae_u8 icache040_way_hint[CACHESETS060];
@@ -1775,10 +1776,11 @@ static void flush_cpu_caches_040_2(int cache, int scope, uaecptr addr, bool push
 	if ((cache & 1) && !currprefs.cpu_data_cache) {
 		cache &= ~1;
 	}
-	if (cache & 1)
+	if (scope == 3 && (cache & 1))
 		invalidate_dcache040_host();
 	if (cache & 2) {
-		invalidate_icache040_host();
+		if (scope == 3)
+			invalidate_icache040_host();
 		regs.prefetch020addr = 0xffffffff;
 	}
 	for (int k = 0; k < 2; k++) {
@@ -1813,25 +1815,26 @@ static void flush_cpu_caches_040_2(int cache, int scope, uaecptr addr, bool push
 					// line
 					pagesize = 16;
 				}
-				addr &= ~(pagesize - 1);
-				for (uae_u32 j = 0; j < pagesize; j += 16, addr += 16) {
+				// Both selected caches must use the same physical line/page.
+				uaecptr line_addr = addr & ~(pagesize - 1);
+				for (uae_u32 j = 0; j < pagesize; j += 16, line_addr += 16) {
 					int index;
 					uae_u32 tag;
 					uae_u32 tagmask;
 					struct cache040 *c;
 					if (k) {
 						tagmask = cacheitag04060mask;
-						index = (addr >> 4) & cacheisets04060mask;
+						index = (line_addr >> 4) & cacheisets04060mask;
 						c = &icaches040[index];
 #ifdef DEBUGGER
-						flush_cpu_cache_debug(addr, 16);
+						flush_cpu_cache_debug(line_addr, 16);
 #endif
 					} else {
 						tagmask = cachedtag04060mask;
-						index = (addr >> 4) & cachedsets04060mask;
+						index = (line_addr >> 4) & cachedsets04060mask;
 						c = &dcaches040[index];
 					}
-					tag = addr & tagmask;
+					tag = line_addr & tagmask;
 					for (int i = 0; i < CACHELINES040; i++) {
 						if (c->valid[i] && c->tag[i] == tag) {
 							// only the data cache has lines to push; CPUSH
@@ -1839,6 +1842,10 @@ static void flush_cpu_caches_040_2(int cache, int scope, uaecptr addr, bool push
 							if (push && !k) {
 								dcache040_push_line(index, i, false, pushinv);
 							} else {
+								if (k)
+									forget_icache040_host_line(line_addr);
+								else
+									forget_dcache040_host_line(line_addr);
 								c->valid[i] = false;
 							}
 						}
@@ -9663,6 +9670,8 @@ STATIC_INLINE int cache040_find_line(const struct cache040 *c, uae_u32 tag)
 	unsigned int valid;
 	memcpy(&valid, c->valid, sizeof(valid));
 	unsigned int matches = _mm_movemask_ps(_mm_castsi128_ps(equal));
+	// MSVC x64 stores one byte per bool, with true represented by 1.
+	// Gather its four low bits into the same mask as the SIMD tag comparison.
 	matches &= ((valid & 0x01010101u) * 0x01020408u) >> 24;
 	if (!matches)
 		return -1;
