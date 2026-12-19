@@ -38,7 +38,9 @@ void sound_setadjust(float value)
     if (recording && avioutput_nosoundsync)
 	multiplier = 1000.0f;
 #endif
-    if (isvsync_chipset() || (recording && !currprefs.cachesize)) {
+    // In cycle-exact mode keep the emulated clock tied to wall time.
+    // Compensate for host audio clock drift in the output sample interval.
+    if (isvsync_chipset() || currprefs.cpu_cycle_exact || (recording && !currprefs.cachesize)) {
 	vsynctimebase = vsynctimebase_orig;
 	scaled_sample_evtime = scaled_sample_evtime_orig * multiplier / 1000.0f;
     } else {
