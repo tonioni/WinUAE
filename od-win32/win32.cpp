@@ -241,6 +241,11 @@ static GETDPIFORMONITOR pGetDpiForMonitor;
 typedef UINT(CALLBACK* GETDPIFORWINDOW)(HWND);
 static GETDPIFORWINDOW pGetDpiForWindow;
 
+typedef HPOWERNOTIFY(CALLBACK *REGISTERSUSPENDRESUMENOTIFICATION)(HWND, DWORD);
+static REGISTERSUSPENDRESUMENOTIFICATION pRegisterSuspendResumeNotification;
+typedef BOOL(CALLBACK *UNREGISTERSUSPENDRESUMENOTIFICATION)(HPOWERNOTIFY);
+static UNREGISTERSUSPENDRESUMENOTIFICATION pUnregisterSuspendResumeNotification;
+
 BOOL xSetWindowPos(HWND hWnd, HWND hWndInsertAfter, int X, int Y, int cx, int cy, UINT uFlags)
 {
 	if (rp_isactive()) {
@@ -2078,6 +2083,15 @@ static LRESULT CALLBACK AmigaWindowProc(HWND hWnd, UINT message, WPARAM wParam, 
 
 	switch (message)
 	{
+	case WM_POWERBROADCAST:
+	{
+		write_log("POWERBROADCAST: %08x %08x %08x\n", message, lParam, wParam);
+		if (wParam == PBT_APMRESUMEAUTOMATIC) {
+			setsystime ();
+			return TRUE;
+		}
+		return 0;
+	}
 	case WM_QUERYENDSESSION:
 	{
 		if (hWnd == mon->hMainWnd && currprefs.win32_shutdown_notification && !rp_isactive()) {
@@ -2944,20 +2958,13 @@ static LRESULT CALLBACK MainWindowProc (HWND hWnd, UINT message, WPARAM wParam, 
 #endif
 	case WM_QUERYENDSESSION:
 	case WM_ENDSESSION:
+	case WM_POWERBROADCAST:
 		return AmigaWindowProc (hWnd, message, wParam, lParam);
 
 	case WM_DWMCOMPOSITIONCHANGED:
 	case WM_THEMECHANGED:
 	case WM_DISPLAYCHANGE:
 		WIN32GFX_DisplayChangeRequested (-1);
-		return 0;
-
-	case WM_POWERBROADCAST:
-		write_log("POWERBROADCAST: %08x %08x %08x\n", message, lParam, wParam);
-		if (wParam == PBT_APMRESUMEAUTOMATIC) {
-			setsystime ();
-			return TRUE;
-		}
 		return 0;
 
 	case WM_DPICHANGED:
@@ -7607,6 +7614,7 @@ void addnotifications (HWND hwnd, int remove, int isgui)
 {
 	static ULONG ret;
 	static HDEVNOTIFY hdn1, hdn2, hdn3;
+	static HPOWERNOTIFY hpn;
 	static int wtson;
 
 	if (remove) {
@@ -7622,9 +7630,16 @@ void addnotifications (HWND hwnd, int remove, int isgui)
 		hdn1 = 0;
 		hdn2 = 0;
 		hdn3 = 0;
-		if (wtson && !isgui)
-			WTSUnRegisterSessionNotification (hwnd);
-		wtson = 0;
+		if (!isgui) {
+			if (hpn) {
+				pUnregisterSuspendResumeNotification(hpn);
+				hpn = 0;
+			}
+			if (wtson) {
+				WTSUnRegisterSessionNotification (hwnd);
+				wtson = 0;
+			}
+		}
 	} else {
 		DEV_BROADCAST_DEVICEINTERFACE NotificationFilter = { 0 };
 		SHChangeNotifyEntry shCNE = { 0 };
@@ -7641,8 +7656,12 @@ void addnotifications (HWND hwnd, int remove, int isgui)
 		hdn2 = RegisterDeviceNotification (hwnd,  &NotificationFilter, DEVICE_NOTIFY_WINDOW_HANDLE);
 		NotificationFilter.dbcc_classguid = GUID_DEVINTERFACE_HID;
 		hdn3 = RegisterDeviceNotification (hwnd,  &NotificationFilter, DEVICE_NOTIFY_WINDOW_HANDLE);
-		if (!isgui)
+		if (!isgui) {
 			wtson = WTSRegisterSessionNotification (hwnd, NOTIFY_FOR_THIS_SESSION);
+			if (pRegisterSuspendResumeNotification) {
+				hpn = pRegisterSuspendResumeNotification(hwnd, DEVICE_NOTIFY_WINDOW_HANDLE);
+			}
+		}
 	}
 }
 
@@ -8184,6 +8203,8 @@ int PASCAL wWinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdL
 		}
 	}
 	pAdjustWindowRectExForDpi = (ADJUSTWINDOWRECTEXFORDPI)GetProcAddress(userdll, "AdjustWindowRectExForDpi");
+	pRegisterSuspendResumeNotification = (REGISTERSUSPENDRESUMENOTIFICATION)GetProcAddress(userdll, "RegisterSuspendResumeNotification");
+	pUnregisterSuspendResumeNotification = (UNREGISTERSUSPENDRESUMENOTIFICATION)GetProcAddress(userdll, "UnregisterSuspendResumeNotification");	
 
 	InitCommonControls ();
 
