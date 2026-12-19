@@ -18,6 +18,7 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     exit 0
 fi
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dmg_path="${1:-}"
 mount_dir=""
 launch_home=""
@@ -31,7 +32,7 @@ cleanup() {
         rm -f "${launch_log}"
     fi
     if [[ -n "${mount_dir}" && -d "${mount_dir}" ]]; then
-        hdiutil detach "${mount_dir}" -quiet >/dev/null 2>&1 || true
+        "${script_dir}/macos-detach-dmg.sh" "${mount_dir}" || true
     fi
 }
 trap cleanup EXIT
