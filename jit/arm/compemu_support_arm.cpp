@@ -140,7 +140,6 @@ static inline void* vm_acquire_code(uae_u32 size, int options = VM_MAP_DEFAULT)
 
 // %%% BRIAN KING WAS HERE %%%
 extern bool canbang;
-extern int jit_n_addr_unsafe;
 extern int jit_n_addr_bank_unsafe;
 
 #include "../compemu_prefs.cpp"
@@ -189,14 +188,24 @@ static inline int distrust_addr(void)
 }
 
 #if defined(CPU_AARCH64)
-static inline bool jit_use_memory_helpers(void)
-{
-    return jit_n_addr_bank_unsafe || (jit_n_addr_unsafe && !canbang);
-}
-
+// An S_N_ADDR bank needs no global fallback: the trace marks the instructions
+// that reach it (special_mem), a later access from direct code faults, is
+// replayed and retranslates the block. Only MOVEM and MOVE16 stay on helpers.
 static inline bool jit_use_compile_fallbacks(void)
 {
     return jit_n_addr_bank_unsafe;
+}
+
+static inline bool jit_opcode_needs_compile_fallback(uae_u32 opcode)
+{
+    switch (table68k[opcode].mnemo) {
+        case i_MVMEL:
+        case i_MVMLE:
+        case i_MOVE16:
+            return true;
+        default:
+            return false;
+    }
 }
 #endif
 
@@ -2937,7 +2946,7 @@ static inline void writemem_special(int address, int source, int offset)
 
 void writebyte(int address, int source)
 {
-    if ((special_mem & S_WRITE) || distrust_byte() || jit_n_addr_unsafe)
+    if ((special_mem & S_WRITE) || distrust_byte())
         writemem_special(address, source, SIZEOF_VOID_P * 5);
     else
         writemem_real(address, source, 1);
@@ -2945,7 +2954,7 @@ void writebyte(int address, int source)
 
 void writeword(int address, int source)
 {
-    if ((special_mem & S_WRITE) || distrust_word() || jit_n_addr_unsafe)
+    if ((special_mem & S_WRITE) || distrust_word())
         writemem_special(address, source, SIZEOF_VOID_P * 4);
     else
         writemem_real(address, source, 2);
@@ -2953,7 +2962,7 @@ void writeword(int address, int source)
 
 void writelong(int address, int source)
 {
-    if ((special_mem & S_WRITE) || distrust_long() || jit_n_addr_unsafe)
+    if ((special_mem & S_WRITE) || distrust_long())
         writemem_special(address, source, SIZEOF_VOID_P * 3);
     else
         writemem_real(address, source, 4);
@@ -2962,7 +2971,7 @@ void writelong(int address, int source)
 // Now the same for clobber variant
 void writeword_clobber(int address, int source)
 {
-    if ((special_mem & S_WRITE) || distrust_word() || jit_n_addr_unsafe)
+    if ((special_mem & S_WRITE) || distrust_word())
         writemem_special(address, source, SIZEOF_VOID_P * 4);
     else
         writemem_real(address, source, 2);
@@ -2971,7 +2980,7 @@ void writeword_clobber(int address, int source)
 
 void writelong_clobber(int address, int source)
 {
-    if ((special_mem & S_WRITE) || distrust_long() || jit_n_addr_unsafe)
+    if ((special_mem & S_WRITE) || distrust_long())
         writemem_special(address, source, SIZEOF_VOID_P * 3);
     else
         writemem_real(address, source, 4);
@@ -3007,7 +3016,7 @@ static inline void readmem_special(int address, int dest, int offset)
 
 void readbyte(int address, int dest)
 {
-    if ((special_mem & S_READ) || distrust_byte() || jit_n_addr_unsafe)
+    if ((special_mem & S_READ) || distrust_byte())
         readmem_special(address, dest, SIZEOF_VOID_P * 2);
     else
         readmem_real(address, dest, 1);
@@ -3015,7 +3024,7 @@ void readbyte(int address, int dest)
 
 void readword(int address, int dest)
 {
-    if ((special_mem & S_READ) || distrust_word() || jit_n_addr_unsafe)
+    if ((special_mem & S_READ) || distrust_word())
         readmem_special(address, dest, SIZEOF_VOID_P * 1);
     else
         readmem_real(address, dest, 2);
@@ -3023,7 +3032,7 @@ void readword(int address, int dest)
 
 void readlong(int address, int dest)
 {
-    if ((special_mem & S_READ) || distrust_long() || jit_n_addr_unsafe)
+    if ((special_mem & S_READ) || distrust_long())
         readmem_special(address, dest, SIZEOF_VOID_P * 0);
     else
         readmem_real(address, dest, 4);
@@ -3045,7 +3054,7 @@ STATIC_INLINE void get_n_addr_real(int address, int dest)
 
 void get_n_addr(int address, int dest)
 {
-    if (special_mem || distrust_addr() || jit_n_addr_unsafe)
+    if (special_mem || distrust_addr())
         get_n_addr_old(address, dest);
     else
         get_n_addr_real(address, dest);
@@ -3055,7 +3064,7 @@ void get_n_addr_jmp(int address, int dest)
 {
     /* For this, we need to get the same address as the rest of UAE
        would --- otherwise we end up translating everything twice */
-    if (special_mem || distrust_addr() || jit_n_addr_unsafe)
+    if (special_mem || distrust_addr())
         get_n_addr_old(address, dest);
     else
         jnf_MEM_GETADR_JMP_OFF(dest, address);
@@ -4055,7 +4064,6 @@ void compile_block(cpu_history* pc_hist, int blocklen, int totcycles)
         const bool indirect_rtarea_block =
             currprefs.uaeboard > 2 && isinrtarea((uintptr)pc_hist[0].location) != 0;
         bool unsafe_special_mem_block = indirect_rtarea_block;
-        const bool unsafe_memory_helpers = jit_use_memory_helpers();
         const bool unsafe_compile_fallbacks = jit_use_compile_fallbacks();
 #endif
 
@@ -4133,10 +4141,6 @@ void compile_block(cpu_history* pc_hist, int blocklen, int totcycles)
             uae_u16* currpcp = pc_hist[i].location;
             uae_u32 op = DO_GET_OPCODE(currpcp);
 
-#if defined(CPU_AARCH64)
-            if ((unsafe_compile_fallbacks || unsafe_memory_helpers) && pc_hist[i].specmem)
-                unsafe_special_mem_block = true;
-#endif
             trace_in_rom = trace_in_rom && isinrom((uintptr)currpcp);
 #if defined(CPU_AARCH64)
             if ((prop[op].cflow & fl_trap) && !isinrom((uintptr)currpcp)) {
@@ -4231,6 +4235,14 @@ void compile_block(cpu_history* pc_hist, int blocklen, int totcycles)
                 uae_u32 opcode = DO_GET_OPCODE(pc_hist[i].location);
                 needed_flags = (liveflags[i + 1] & prop[opcode].set_flags);
                 special_mem = pc_hist[i].specmem;
+#if defined(CPU_AARCH64)
+                /* Runtime data addresses can enter an indirect bank even when
+                 * instruction history has no special-memory marker. Keep native
+                 * multi-access operations on bounded per-access helpers without
+                 * disabling unrelated opcode compilers such as the FPU JIT. */
+                if (unsafe_compile_fallbacks && jit_opcode_needs_compile_fallback(opcode))
+                    special_mem |= S_READ | S_WRITE | S_N_ADDR;
+#endif
                 if (!needed_flags && currprefs.compnf) {
 #ifdef NOFLAGS_SUPPORT_GENCOMP
                     cputbl = nfcpufunctbl;

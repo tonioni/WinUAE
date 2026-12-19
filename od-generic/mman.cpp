@@ -36,6 +36,8 @@ size_t max_physmem;
 #define MAXZ3MEM64 0xF0000000
 
 static struct uae_shmid_ds shmids[MAX_SHMID];
+// natmem windows made inaccessible by natmem_guard_banks(), one per 64 KB bank
+static bool natmem_guarded[MEMORY_BANKS];
 uae_u8 *natmem_reserved, *natmem_offset;
 size_t natmem_reserved_size;
 static uae_u8 *p96mem_offset;
@@ -91,6 +93,7 @@ static void clear_shm (void)
 		memset (&shmids[i], 0, sizeof(struct uae_shmid_ds));
 		shmids[i].key = -1;
 	}
+	memset(natmem_guarded, 0, sizeof natmem_guarded);
 }
 
 bool preinit_shm (void)
@@ -1083,6 +1086,70 @@ void commit_natmem_gaps(void)
 
 	if (total_gap > 0)
 		write_log(_T("MMAN: Total gap pages committed: %zuK\n"), total_gap >> 10);
+
+	// The gaps are readable again: guard the windows of the S_N_ADDR banks
+	// that are still mapped.
+	memset(natmem_guarded, 0, sizeof natmem_guarded);
+	int maxbank = currprefs.address_space_24 ? MEMORY_BANKS_24 : MEMORY_BANKS;
+	for (int slot = 0; slot < maxbank; slot++) {
+		addrbank *ab = &get_mem_bank((uaecptr)slot << 16);
+		if ((ab->jit_read_flag | ab->jit_write_flag) & S_N_ADDR)
+			natmem_guard_banks(ab, slot, 1);
+	}
+}
+
+/*
+ * S_N_ADDR banks (the gfxboard VRAM views) keep their storage outside natmem,
+ * so their natmem window is a gap page that commit_natmem_gaps() left
+ * readable. A direct JIT read compiled from a trace that never reached the
+ * bank would return the gap fill instead of calling the bank. While such a
+ * bank is mapped, its window is made inaccessible: the access faults, the JIT
+ * fault handler replays it through the bank and the block is retranslated.
+ */
+static bool natmem_window_backed(const uae_u8 *window)
+{
+	for (int i = 0; i < MAX_SHMID; i++) {
+		if (shmids[i].key == -1 || !shmids[i].attached || !shmids[i].natmembase)
+			continue;
+		const uae_u8 *start = (const uae_u8*)shmids[i].attached;
+		if (window < start + shmids[i].size && start < window + 0x10000)
+			return true;
+	}
+	return false;
+}
+
+void natmem_guard_banks(const addrbank *bank, int start, int size)
+{
+	if (!canbang || !natmem_reserved || !natmem_reserved_size)
+		return;
+	const bool guard = ((bank->jit_read_flag | bank->jit_write_flag) & S_N_ADDR) != 0;
+	for (int slot = start; slot < start + size && slot < MEMORY_BANKS; slot++) {
+		if (natmem_guarded[slot] == guard)
+			continue;
+		uae_u8 *window = natmem_offset + ((uaecptr)slot << 16);
+		if (window < natmem_reserved || window + 0x10000 > natmem_reserved + natmem_reserved_size)
+			continue;
+		// A window backed by an allocation belongs to that allocation's bank.
+		if (natmem_window_backed(window)) {
+			if (guard)
+				write_log(_T("MMAN: %s at %08x overlaps natmem storage, JIT direct access not guarded\n"),
+					bank->name ? bank->name : _T("<unnamed>"), slot << 16);
+			natmem_guarded[slot] = false;
+			continue;
+		}
+		uae_vm_protect(window, 0x10000, guard ? UAE_VM_NO_ACCESS : UAE_VM_READ);
+		natmem_guarded[slot] = guard;
+	}
+}
+
+// mman_set_barriers() can restore access to windows that cover the window of
+// an S_N_ADDR bank (Picasso II VRAM at 0x200000): guard them again.
+void natmem_guard_restore(void)
+{
+	for (int slot = 0; slot < MEMORY_BANKS; slot++) {
+		if (natmem_guarded[slot])
+			uae_vm_protect(natmem_offset + ((uaecptr)slot << 16), 0x10000, UAE_VM_NO_ACCESS);
+	}
 }
 
 int uae_shmdt (const void *shmaddr)

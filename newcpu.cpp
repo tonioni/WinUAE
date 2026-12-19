@@ -5597,7 +5597,7 @@ void execute_normal(void)
 		/* High x86-64 natmem uses jit_n_addr_unsafe for pointer-clean
 		 * codegen decisions. Keep pc_hist.specmem reserved for real
 		 * special-bank flags. */
-		if (jit_n_addr_unsafe && !jit_n_addr_bank_unsafe) {
+		if (jit_n_addr_high_natmem) {
 			special_mem = 0;
 		} else
 #endif
