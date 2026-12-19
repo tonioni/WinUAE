@@ -36,7 +36,7 @@ void screenshot_get_crop(struct screenshot_crop *sc, int width, int height, int 
 
 	if (clip) {
 		int cw, ch, cx, cy, crealh = 0, hres, vres;
-		if (get_custom_limits(&cw, &ch, &cx, &cy, &crealh, &hres, &vres)) {
+		if (get_custom_limits(&cw, &ch, &cx, &cy, &crealh, &hres, &vres, 0)) {
 			int maxw = currprefs.screenshot_max_width << currprefs.gfx_resolution;
 			int maxh = currprefs.screenshot_max_height << currprefs.gfx_vresolution;
 			int minw = currprefs.screenshot_min_width << currprefs.gfx_resolution;

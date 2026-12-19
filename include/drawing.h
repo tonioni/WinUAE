@@ -118,7 +118,7 @@ extern void drawing_init(void);
 extern bool frame_drawn(int monid);
 extern void redraw_frame(void);
 extern void full_redraw_all(void);
-extern int get_custom_limits(int *pw, int *ph, int *pdx, int *pdy, int *prealh, int *hres, int *vres);
+extern int get_custom_limits(int *pw, int *ph, int *pdx, int *pdy, int *prealh, int *hres, int *vres, int limit);
 extern void store_custom_limits(int w, int h, int dx, int dy);
 extern void set_custom_limits(int w, int h, int dx, int dy);
 extern void check_custom_limits(void);

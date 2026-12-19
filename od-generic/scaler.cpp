@@ -402,7 +402,7 @@ void host_getfilterdata(int monid, struct displayscale *ds, const host_scaler &h
 				}
 
 				if (scalemode == AUTOSCALE_INTEGER_AUTOSCALE) {
-					ok = get_custom_limits (&cw, &ch, &cx, &cy, &crealh, &hres, &vres) != 0;
+					ok = get_custom_limits (&cw, &ch, &cx, &cy, &crealh, &hres, &vres, -1) != 0;
 					if (ok) {
 						set_custom_limits(cw, ch, cx, cy);
 						store_custom_limits(cw, ch, cx, cy);
@@ -497,14 +497,14 @@ void host_getfilterdata(int monid, struct displayscale *ds, const host_scaler &h
 
 		} else if (scalemode == AUTOSCALE_CENTER) {
 
-			cv = get_custom_limits(&cw, &ch, &cx, &cy, &crealh, &hres, &vres);
+			cv = get_custom_limits(&cw, &ch, &cx, &cy, &crealh, &hres, &vres, -1);
 			if (cv) {
 				store_custom_limits(cw, ch, cx, cy);
 			}
 
 		} else if (scalemode == AUTOSCALE_RESIZE) {
 
-			cv = get_custom_limits (&cw, &ch, &cx, &cy, &crealh, &hres, &vres);
+			cv = get_custom_limits (&cw, &ch, &cx, &cy, &crealh, &hres, &vres, -1);
 			if (cv) {
 				set_custom_limits(cw, ch, cx, cy);
 				store_custom_limits(cw, ch, cx, cy);
@@ -513,7 +513,7 @@ void host_getfilterdata(int monid, struct displayscale *ds, const host_scaler &h
 
 		} else {
 
-			cv = get_custom_limits (&cw, &ch, &cx, &cy, &crealh, &hres, &vres);
+			cv = get_custom_limits (&cw, &ch, &cx, &cy, &crealh, &hres, &vres, -1);
 			if (cv) {
 				set_custom_limits (cw, ch, cx, cy);
 				store_custom_limits (cw, ch, cx, cy);

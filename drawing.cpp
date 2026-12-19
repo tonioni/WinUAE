@@ -1113,37 +1113,37 @@ int get_custom_limits(int *pw, int *ph, int *pdx, int *pdy, int *prealh, int *hr
 	dy = xshift(dy, dbl2);
 	h = xshift(h, dbl1);
 
-	if (w == 0 || h == 0)
+	if (w == 0 || h == 0) {
 		return 0;
+	}
 
-#if 0
-	if (doublescan <= 0 && programmedmode != 1) {
-		if ((w >> currprefs.gfx_resolution) < MIN_DISPLAY_W) {
-			dx += (w - (MIN_DISPLAY_W << currprefs.gfx_resolution)) / 2;
-			w = MIN_DISPLAY_W << currprefs.gfx_resolution;
+	// limit autoscale modes minimum size to 33% of the original image size.
+	if (limit < 0) {
+		int minx = vidinfo->inbuffer->inwidth * 33 / 100;
+		int miny = vidinfo->inbuffer->inheight * 33 / 100;
+		if (h < miny) {
+			int m = miny - h;
+			minx = xshift(minx, *vres - *hres);
+			w -= m * miny / minx;
+			dx += (m / 2) * miny / minx;
+			h = miny;
 		}
-		if ((w >> currprefs.gfx_resolution) > MAX_DISPLAY_W) {
-			dx += (w - (MAX_DISPLAY_W << currprefs.gfx_resolution)) / 2;
-			w = MAX_DISPLAY_W << currprefs.gfx_resolution;
-		}
-		if (currprefs.gfx_overscanmode < OVERSCANMODE_EXTREME) {
-			if ((h >> dbl1) < MIN_DISPLAY_H) {
-				dy += (h - (MIN_DISPLAY_H << dbl1)) / 2;
-				h = MIN_DISPLAY_H << dbl1;
-			}
-			if ((h >> dbl1) > MAX_DISPLAY_H) {
-				dy += (h - (MAX_DISPLAY_H << dbl1)) / 2;
-				h = MAX_DISPLAY_H << dbl1;
-			}
+		if (w < minx) {
+			int m = minx - w;
+			miny = xshift(miny, *hres - *vres);
+			h -= m * minx / miny;
+			dy += (m / 2) * minx / miny;
+			w = minx;
 		}
 	}
-#endif
 
-	if (gclow == w && gcloh == h && gclox == dx && gcloy == dy)
+	if (gclow == w && gcloh == h && gclox == dx && gcloy == dy) {
 		return ret;
+	}
 
-	if (w <= 0 || h <= 0 || dx < 0 || dy < 0)
+	if (w <= 0 || h <= 0 || dx < 0 || dy < 0) {
 		return ret;
+	}
 	if (doublescan <= 0 && programmedmode != 1) {
 		if (dx >= vidinfo->inbuffer->inwidth)
 			return ret;

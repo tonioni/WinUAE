@@ -2195,7 +2195,7 @@ int check_prefs_changed_gfx(void)
 		currprefs.gf[0].gfx_filter_blanking = changed_prefs.gf[0].gfx_filter_blanking;
 		currprefs.gf[2].gfx_filter_blanking = changed_prefs.gf[2].gfx_filter_blanking;
 
-		get_custom_limits (NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+		get_custom_limits (NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0);
 		fixup_prefs_dimensions (&changed_prefs);
 
 		return 1;
