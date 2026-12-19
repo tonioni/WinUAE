@@ -18,6 +18,7 @@ extern int special_mem;
 extern int special_mem_default;
 extern int jit_n_addr_unsafe;
 extern int jit_n_addr_bank_unsafe;
+extern int jit_n_addr_high_natmem;
 #endif
 
 #define S_READ 1
@@ -884,6 +885,8 @@ extern uae_u8* natmem_offset;
 extern uae_u8 *natmem_reserved;
 extern size_t natmem_reserved_size;
 void commit_natmem_gaps(void);
+void natmem_guard_banks(const addrbank *bank, int start, int size);
+void natmem_guard_restore(void);
 
 #endif
 

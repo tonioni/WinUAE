@@ -89,4 +89,10 @@ void mman_set_barriers(bool disable)
             write_log(_T("%08x-%08x = access restored\n"), addr, addr + size);
         }
     }
+#if defined(CPU_AARCH64)
+    // Restoring access above can cover the windows of S_N_ADDR banks.
+    if (!disable) {
+        natmem_guard_restore();
+    }
+#endif
 }

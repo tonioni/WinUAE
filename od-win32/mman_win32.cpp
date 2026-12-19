@@ -92,6 +92,12 @@ void mman_set_barriers(bool disable)
 			}
 		}
 	}
+#if defined(CPU_AARCH64)
+	// Restoring access above can cover the windows of S_N_ADDR banks.
+	if (!disable) {
+		natmem_guard_restore();
+	}
+#endif
 }
 
 int isinf (double x)
