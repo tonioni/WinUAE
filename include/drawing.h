@@ -177,6 +177,13 @@ struct linestate
 	bool drawmode;
 };
 
+#define MAX_FAST_RGA_QUEUE_ITEMS 32
+struct fast_rga_queue {
+	uae_u64 v64;
+	uae_u16 reg, v;
+	bool is64;
+};
+
 extern struct color_entry denise_colors;
 void draw_denise_line_queue(int gfx_ypos, nln_how how, uae_u32 linecnt, int startpos, int endpos, int startcycle, int endcycle, int skip_start, int skip_end, int dtotal,
 	int calib_start, int calib_len, bool lol, int hdelay, bool blanked, uae_s8 borderline, bool finalseg, struct linestate *ls);
@@ -187,8 +194,6 @@ void draw_denise_border_line_fast_queue(int gfx_ypos, bool blank, enum nln_how h
 bool start_draw_denise(void);
 void end_draw_denise(void);
 void denise_reset(bool);
-bool denise_update_reg_queued(uae_u16 reg, uae_u16 v, uae_u32 linecnt);
-bool denise_update_reg64_queued(uae_u16 reg, uae_u64 v, uae_u32 linecnt);
 void denise_store_registers(void);
 void denise_restore_registers(void);
 bool denise_is_vb(void);
@@ -200,8 +205,8 @@ bool drawing_can_lineoptimizations(void);
 void set_drawbuffer(void);
 int gethresolution(void);
 int getvresolution(void);
-void denise_update_reg_queue(uae_u16 reg, uae_u16 v, uae_u32 linecnt);
-void denise_update_reg64_queue(uae_u16 reg, uae_u64 v, uae_u32 linecnt);
+void denise_update_reg_queue(uae_u16 reg, uae_u16 v, struct fast_rga_queue *q, int size);
+void denise_update_reg64_queue(uae_u16 reg, uae_u64 v, struct fast_rga_queue *q, int size);
 void denise_store_restore_registers_queue(bool store, uae_u32 linecnt);
 void denise_clearbuffers(void);
 uae_u8 *get_row_genlock(struct vidbuffer *vb, int line);
