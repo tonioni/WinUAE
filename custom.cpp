@@ -10982,12 +10982,16 @@ static void do_draw_line(void)
 
 	start_draw_denise();
 
-	if (custom_fastmode_exit > 0) {
+	if (custom_fastmode_exit == 1) {
 		custom_fastmode_exit = 0;
 		quick_denise_rga_queue(rga_denise_cycle_line, rga_denise_cycle_start, rga_denise_cycle);
 		next_denise_rga();
 		decide_line_end();
 		return;
+	}
+	if (custom_fastmode_exit == 2) {
+		decide_line_end();
+		custom_fastmode_exit = 0;
 	}
 	if (custom_fastmode_exit < 0) {
 		custom_fastmode_exit = 0;
@@ -11502,9 +11506,7 @@ static void custom_trigger_start(void)
 		}
 	}
 
-	if (!eventtab[ev_sync].active) {
-		custom_fastmode = 0;
-	} else {
+	if (eventtab[ev_sync].active) {
 		if (!custom_disabled) {
 			add_vsync_linecnt();
 			check_vsyncs_fast();
@@ -12632,8 +12634,8 @@ static void sync_equalline_handler(void)
 		check_bpl_vdiw();
 		do_imm_dmal();
 	} else {
+		custom_fastmode_exit = custom_fastmode == 1 ? 2 : 1;
 		custom_fastmode = -1;
-		custom_fastmode_exit = 1;
 		str = quick_strobe();
 		denise_handle_quick_strobe_queue(str, display_hstart_fastmode, rga_denise_cycle);
 	}
