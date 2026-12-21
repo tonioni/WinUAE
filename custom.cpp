@@ -267,6 +267,7 @@ static int cia_hsync;
 static int nosignal_cnt, nosignal_status;
 static bool nosignal_trigger;
 static bool nosignal_first;
+static int nosignal_trigger_warned;
 static bool syncs_stopped;
 int display_reset;
 static bool initial_frame;
@@ -5366,14 +5367,22 @@ static void handle_nosignal(void)
 
 static void check_no_signal(void)
 {
+	bool nosignal = false;
+
 	vsync_active_count += agnus_vsync;
 	vsyncp_active_count += agnus_pvsync;
 	// too long vertical sync
 	if (!beamcon0_has_vsync && vsync_active_count > 80) {
-		nosignal_trigger = true;
+		nosignal = true;
+		if (!nosignal_trigger_warned) {
+			write_log("No signal: Too long VSYNC\n");
+		}
 	}
 	if (beamcon0_has_vsync && vsyncp_active_count > 80) {
-		nosignal_trigger = true;
+		nosignal = true;
+		if (!nosignal_trigger_warned) {
+			write_log("No signal: Too long programmed VSYNC\n");
+		}
 	}
 
 	if (!nosignal_trigger) {
@@ -5382,38 +5391,66 @@ static void check_no_signal(void)
 		evt_t cck = get_cck_cycles();
 
 		if (issyncstopped(bplcon0)) {
-			nosignal_trigger = true;
+			nosignal = true;
+			if (!nosignal_trigger_warned) {
+				write_log("No signal: ERSY without genlock\n");
+			}
 		}
 		// Missing vsync
 		if (cck > agnus_vsync_start + 256 * 1000) {
-			nosignal_trigger = true;
+			nosignal = true;
+			if (!nosignal_trigger_warned) {
+				write_log("No signal: No VSYNC\n");
+			}
 		}
 		// Missing hsync
 		if (cck > agnus_hsync_start + 400) {
-			nosignal_trigger = true;
+			nosignal = true;
+			if (!nosignal_trigger_warned) {
+				write_log("No signal: No HSYNC\n");
+			}
 		}
 		// Inverted CSYNC
 		if ((beamcon0 & BEAMCON0_CSYTRUE) && (currprefs.cs_hvcsync == HVSYNC_CSYNC || currprefs.cs_hvcsync == HVSYNC_CSYNC_SYNC)) {
-			nosignal_trigger = true;
+			nosignal = true;
+			if (!nosignal_trigger_warned) {
+				write_log("No signal: inverted CSYNC\n");
+			}
 		}
 		// BLANKEN set: horizontal blanking is merged with CSYNC
 		if ((beamcon0 & BEAMCON0_BLANKEN) && (currprefs.cs_hvcsync == HVSYNC_CSYNC || currprefs.cs_hvcsync == HVSYNC_CSYNC_SYNC)) {
-			nosignal_trigger = true;
+			nosignal = true;
+			if (!nosignal_trigger_warned) {
+				write_log("No signal: CSYNC + BLANKEN\n");
+			}
 		}
 		if ((beamcon0 & BEAMCON0_CSCBEN) && (currprefs.cs_hvcsync == HVSYNC_HVSYNC || currprefs.cs_hvcsync == HVSYNC_HVSYNC_SYNC)) {
-			nosignal_trigger = true;
+			nosignal = true;
+			if (!nosignal_trigger_warned) {
+				write_log("No signal: CSCBEN\n");
+			}
 		}
 		if (beamcon0 & BEAMCON0_VARBEAMEN) {
 			// CSY output is invalid (no vsync part included) if HTOTAL is too small + hardwired CSYNC.
 			int csyh = (beamcon0 & 0x20) ? 0x8c : 0x8d;
 			if (htotal < csyh && !(beamcon0 & BEAMCON0_VARCSYEN) && (currprefs.cs_hvcsync == HVSYNC_CSYNC || currprefs.cs_hvcsync == HVSYNC_CSYNC_SYNC)) {
-				nosignal_trigger = true;
+				nosignal = true;
+				if (!nosignal_trigger_warned) {
+					write_log("No signal: Out of range CSYNC (%d)\n", htotal);
+				}
 			}
 		}
+	}
 
-		if (nosignal_trigger && !nosignal_cnt) {
-			handle_nosignal();
-		}
+	if (nosignal && !nosignal_trigger_warned) {
+		nosignal_trigger_warned = 50;
+	}
+	if (nosignal) {
+		nosignal_trigger = true;
+	}
+
+	if (nosignal_trigger && !nosignal_cnt) {
+		handle_nosignal();
 	}
 
 }
@@ -5469,6 +5506,9 @@ static void vsync_handler_post(void)
 
 	if (bogusframe > 0) {
 		bogusframe--;
+	}
+	if (nosignal_trigger_warned > 0) {
+		nosignal_trigger_warned--;
 	}
 
 	config_check_vsync();
@@ -10602,6 +10642,9 @@ static void decide_line_end(void)
 		hsync_change_count++;
 		if (hsync_change_count > 20) {
 			nosignal_trigger = true;
+			if (!nosignal_trigger_warned) {
+				write_log("No signal: Unstable HSYNC\n");
+			}
 		}
 	}
 	hautoscale_check();
