@@ -1149,15 +1149,15 @@ int get_custom_limits(int *pw, int *ph, int *pdx, int *pdy, int *prealh, int *hr
 		if (h < miny) {
 			int m = miny - h;
 			minx = xshift(minx, *vres - *hres);
-			w -= m * miny / minx;
-			dx += (m / 2) * miny / minx;
+			w += m * miny / minx;
+			dx -= (m / 2) * miny / minx;
 			h = miny;
 		}
 		if (w < minx) {
 			int m = minx - w;
 			miny = xshift(miny, *hres - *vres);
-			h -= m * minx / miny;
-			dy += (m / 2) * minx / miny;
+			h += m * minx / miny;
+			dy -= (m / 2) * minx / miny;
 			w = minx;
 		}
 	}
