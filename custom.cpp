@@ -10957,9 +10957,11 @@ static bool checkprevfieldlinestateequal(void)
 			ret = true;
 		} else if (type == LINETYPE_BORDER) {
 			if (1) {
-				bool brdblank = (bplcon0 & 1) && (bplcon3 & 0x20);
 				uae_u32 c = aga_mode ? agnus_colors.color_regs_aga[0] : agnus_colors.color_regs_ecs[0];
-				if (!always && c == l->color0 && brdblank == l->brdblank) {
+				bool brdblank = (bplcon0 & 1) && (bplcon3 & 0x20);
+				bool brdblank_same = brdblank == l->brdblank;
+				bool color0_same = c == l->color0;
+				if (!always && color0_same && brdblank_same) {
 					ret = true;
 				} else if (always || currprefs.cs_optimizations == DISPLAY_OPTIMIZATIONS_FULL) {
 					storelinestate();
@@ -10968,6 +10970,9 @@ static bool checkprevfieldlinestateequal(void)
 						if (scandb[lvpos].scandoubled_blank[lof_display]) {
 							draw_blank_fast(lvpos);
 						}
+					}
+					if (!brdblank_same || !color0_same) {
+						ret = false;
 					}
 				}
 			}
