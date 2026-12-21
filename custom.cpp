@@ -11577,6 +11577,8 @@ static void custom_trigger_start(void)
 			add_vsync_linecnt();
 			check_vsyncs_fast();
 		}
+	} else {
+		custom_fastmode = 0;
 	}
 
 #if 0
