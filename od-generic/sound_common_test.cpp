@@ -58,6 +58,11 @@ int main()
     vsync = 0;
     sound_setadjust(-100);
     CHECK(vsynctimebase == 994000 && scaled_sample_evtime == original);
+    currprefs.cpu_cycle_exact = true;
+    sound_setadjust(-100);
+    CHECK(vsynctimebase == vsynctimebase_orig &&
+	  fabs(scaled_sample_evtime / original - 0.994f) < 0.00001);
+    currprefs.cpu_cycle_exact = false;
     avioutput_audio = avioutput_enabled = avioutput_nosoundsync = 1;
     sound_setadjust(6);
     CHECK(vsynctimebase == vsynctimebase_orig && scaled_sample_evtime == original);
