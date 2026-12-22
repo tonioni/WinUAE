@@ -6495,6 +6495,20 @@ private:
         return keys.contains(key) || floppyKeyDrive(key, QStringLiteral("type")) >= 0;
     }
 
+    // The core writes cache and memory sizes before the CPU model and
+    // address width. Loading those sizes against the previous machine can
+    // clear them. Reorder only the UI pass, preserving the file layout.
+    static WinUaeQtConfig::OrderedSettings controlSettings(const WinUaeQtConfig &config)
+    {
+        auto settings = config.orderedSettings();
+        std::stable_partition(settings.begin(), settings.end(), [](const WinUaeQtConfig::Setting &setting) {
+            const QString &key = setting.key;
+            return key != QStringLiteral("cachesize") && key != QStringLiteral("z3mem_size")
+                && key != QStringLiteral("megachipmem_size") && key != QStringLiteral("mbresmem_size");
+        });
+        return settings;
+    }
+
     void applyCorePreset(const WinUaeQtConfig &preset, bool quickstart)
     {
         const QStringList chipsetKeys = advancedChipsetPresetKeys();
@@ -6517,7 +6531,7 @@ private:
             setRomComboSelection(cartFile, QString());
             flashFile->clear();
         }
-        for (const WinUaeQtConfig::Setting &setting : preset.orderedSettings()) {
+        for (const WinUaeQtConfig::Setting &setting : controlSettings(preset)) {
             // The legacy cpu_type value cannot represent 68030/040/060.
             // Keep the modern CPU and FPU keys as the authoritative values.
             if (setting.key == QStringLiteral("cpu_type")) {
@@ -6527,11 +6541,6 @@ private:
                 corePresetSettings.insert(setting.key, setting.value);
                 applySetting(setting.key, setting.value);
             }
-        }
-        // Configs serialize the JIT cache before CPU/MMU settings. Apply it
-        // again once those controls describe the new machine.
-        if (quickstart && preset.settings().contains(QStringLiteral("cachesize"))) {
-            applySetting(QStringLiteral("cachesize"), preset.value(QStringLiteral("cachesize")));
         }
         updateFpuControls();
         updateCpuControlState();
@@ -17076,7 +17085,7 @@ private:
             }
         }
         moveQuickstartBeforeOverrides(loaded);
-        for (const WinUaeQtConfig::Setting &setting : loaded.orderedSettings()) {
+        for (const WinUaeQtConfig::Setting &setting : controlSettings(loaded)) {
             corePresetSettings.remove(hostSettingKey(setting.key));
             applySetting(hostSettingKey(setting.key), setting.value);
         }
