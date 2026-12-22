@@ -16830,6 +16830,35 @@ private:
         };
     }
 
+    void groupEditedInputMappings(WinUaeQtConfig &config) const
+    {
+        // The core reads device identity and flags before its buttons and
+        // axes. A new binding can otherwise land after a different device.
+        QStringList devices;
+        for (const QString &key : inputOwnedMappingKeys) {
+            const QString prefix = key.section(QLatin1Char('.'), 0, 3) + QLatin1Char('.');
+            if (!devices.contains(prefix)) {
+                devices.append(prefix);
+            }
+        }
+        for (const QString &prefix : devices) {
+            QStringList keys;
+            WinUaeQtConfig::OrderedSettings metadata, bindings;
+            for (const auto &setting : config.orderedSettings()) {
+                if (!setting.key.startsWith(prefix) || !winUaeQtIsInputDeviceConfigKey(setting.key)) {
+                    continue;
+                }
+                keys.append(setting.key);
+                if (winUaeQtIsInputWidgetMappingKey(setting.key)) {
+                    bindings.append(setting);
+                } else {
+                    metadata.append(setting);
+                }
+            }
+            config.applyRepeatedSettings(metadata + bindings, keys);
+        }
+    }
+
     WinUaeQtConfig mergedConfig() const
     {
         WinUaeQtConfig config = loadedConfig;
@@ -16855,6 +16884,7 @@ private:
         }
         config.applySettings(WinUaeQtConfig::Settings(), portableOverrides);
         config.applySettings(currentSettings(), ownedKeys);
+        groupEditedInputMappings(config);
         config.applySettings(currentExpansionBoardSettings(), expansionKeys);
         config.applyRepeatedSettings(currentMountSettings(), mountKeys);
         moveQuickstartBeforeOverrides(config, expansionKeys, mountKeys);
