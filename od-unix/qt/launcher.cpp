@@ -13262,7 +13262,8 @@ private:
         const bool fastestSelected = cpuSpeedButtons && cpuSpeedButtons->checkedId() > 0;
         if (cpuSpeed) {
             cpuSpeed->setEnabled(!cycleExact);
-            cpuSpeed->setMaximum(fastestSelected ? 0 : 50);
+            const bool memoryOnly = memoryCycleExact && !cycleExact;
+            cpuSpeed->setMaximum(fastestSelected || memoryOnly ? 0 : 50);
         }
         if (cpuSpeedLabel) {
             cpuSpeedLabel->setEnabled(!cycleExact);
