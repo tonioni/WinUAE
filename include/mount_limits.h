@@ -1,0 +1,7 @@
+#ifndef UAE_MOUNT_LIMITS_H
+#define UAE_MOUNT_LIMITS_H
+
+#define MOUNT_CONFIG_SIZE 50
+#define MAX_FILESYSTEM_UNITS 50
+
+#endif

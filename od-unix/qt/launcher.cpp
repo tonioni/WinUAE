@@ -41,6 +41,7 @@
 #include "floppybridge_ui.h"
 #include "launcher.h"
 #include "mount_config.h"
+#include "include/mount_limits.h"
 #include "path_utils.h"
 #include "tchar.h"
 #include "target.h"
@@ -147,7 +148,7 @@ static void applyApplicationColors(QApplication &app, bool dark);
 /* QButtonGroup ids must not be -1 (it means auto-assign, and checkedId()
  * returns -1 for "no selection"). */
 static constexpr int FpuInternal = 1;
-static constexpr int MaxMountEntries = 8;
+static constexpr int MaxMountEntries = MOUNT_CONFIG_SIZE;
 static constexpr int MaxControllerUnits = 8;
 static constexpr int MaxCdSlots = 8;
 static constexpr int MaxRomBoards = 4;
@@ -16816,18 +16817,11 @@ private:
 
     QStringList uiOwnedMountKeys() const
     {
-        return {
-            QStringLiteral("filesystem2"),
-            QStringLiteral("hardfile2"),
-            QStringLiteral("uaehf0"),
-            QStringLiteral("uaehf1"),
-            QStringLiteral("uaehf2"),
-            QStringLiteral("uaehf3"),
-            QStringLiteral("uaehf4"),
-            QStringLiteral("uaehf5"),
-            QStringLiteral("uaehf6"),
-            QStringLiteral("uaehf7")
-        };
+        QStringList keys = { QStringLiteral("filesystem2"), QStringLiteral("hardfile2") };
+        for (int i = 0; i < MaxMountEntries; ++i) {
+            keys.append(QStringLiteral("uaehf%1").arg(i));
+        }
+        return keys;
     }
 
     WinUaeQtConfig mergedConfig() const
