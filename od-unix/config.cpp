@@ -759,12 +759,12 @@ static void fetch_user_data_path(TCHAR *out, int size, const char *subdir)
         return;
     }
     const char *home = getenv("HOME");
-    const char *base = home ? home : ".";
-    if (subdir && subdir[0]) {
-        snprintf(out, (size_t)size, "%s/Documents/WinUAE/%s", base, subdir);
-    } else {
-        snprintf(out, (size_t)size, "%s/Documents/WinUAE", base);
-    }
+    const char *data = getenv("WINUAE_DATA_HOME");
+    const bool override_data = data && data[0] == '/';
+    const char *base = override_data ? data : (home ? home : ".");
+    snprintf(out, (size_t)size, "%s%s%s%s", base,
+        override_data ? "" : "/Documents/WinUAE",
+        subdir && subdir[0] ? "/" : "", subdir ? subdir : "");
     fixtrailing(out);
 }
 

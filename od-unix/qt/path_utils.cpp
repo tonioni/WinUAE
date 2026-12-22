@@ -11,6 +11,10 @@ QString winUaeQtEnvString(const char *name)
 
 QString winUaeQtDefaultDataPath()
 {
+    const QString data = winUaeQtEnvString("WINUAE_DATA_HOME");
+    if (data.startsWith(QLatin1Char('/'))) {
+        return data;
+    }
     return QStringLiteral("$HOME/Documents/WinUAE");
 }
 

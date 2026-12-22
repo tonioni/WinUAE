@@ -15,6 +15,10 @@ static bool requireEqual(const char *label, const QString &actual, const QString
 int main()
 {
     bool ok = true;
+    qputenv("WINUAE_DATA_HOME", QByteArray("/tmp/portable home/.local/share/WinUAE"));
+    ok = requireEqual("portable ROMs", winUaeQtDefaultDataSubPath(QStringLiteral("Kickstarts")),
+        QStringLiteral("/tmp/portable home/.local/share/WinUAE/Kickstarts")) && ok;
+    qunsetenv("WINUAE_DATA_HOME");
     qputenv("HOME", QByteArray("/tmp/winuae-qt-home"));
     qputenv("WINUAE_QT_TEST_PATH", QByteArray("/tmp/winuae-qt-env"));
     qputenv("WINUAE_QT_TEST_SUFFIX", QByteArray("-suffix"));
