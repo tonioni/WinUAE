@@ -210,6 +210,14 @@ cat >"${custom_apprun}" <<'EOF'
 set -eu
 
 appdir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+# The AppImage runtime redirects HOME for a sibling .home directory.
+# Keep using an existing portable data tree on upgrades.
+if [ -n "${APPIMAGE:-}" ] && [ "${HOME:-}" = "${APPIMAGE}.home" ]; then
+    export XDG_CONFIG_HOME="$HOME/.config"
+    if [ ! -d "$HOME/Documents/WinUAE" ]; then
+        export WINUAE_DATA_HOME="$HOME/.local/share/WinUAE"
+    fi
+fi
 export LIBDECOR_PLUGIN_DIR="${appdir}/usr/lib/libdecor/plugins-1"
 exec "${appdir}/usr/bin/winuae" "$@"
 EOF

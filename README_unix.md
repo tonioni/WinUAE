@@ -428,6 +428,14 @@ When the integrated Qt UI is built, `winuae_unix` opens the configuration UI by 
 
 The executable also tries to load `default.uae` from the configuration path by default, and the Qt configuration UI starts with it loaded when it exists — save a configuration named `default` to set your startup defaults, like on Windows. Configs given on the command line take precedence. A missing default config is ignored silently; explicit `-config` / `-f` load failures are still reported.
 
+For a portable AppImage, create a directory next to the image with
+`.home` appended to its full filename, for example
+`WinUAE-6.1.0-2-x86_64.AppImage.home`. Inside it, WinUAE uses
+`.config/winuae` for host settings and `.local/share/WinUAE` for data.
+An existing `Documents/WinUAE` directory inside the portable home takes
+precedence on upgrades. For other launches, set `WINUAE_DATA_HOME` to
+an absolute directory to change the default data location.
+
 Host settings (the Paths page directories and flags) persist in `winuae.ini`:
 a `winuae.ini` next to the executable is used when present (portable mode,
 matching Windows); otherwise `$XDG_CONFIG_HOME/winuae/winuae.ini` on Linux
