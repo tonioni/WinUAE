@@ -1767,10 +1767,9 @@ void read_inputdevice_config (struct uae_prefs *pr, const TCHAR *option, TCHAR *
 		}
 #endif
 	}
-	if (directmode) {
-		tid->joystick = joystick;
-		tid->devtype = devtype;
-	}
+	// A mapping can precede the device name and flags.
+	tid->joystick = joystick;
+	tid->devtype = devtype;
 
 	bool skipevent = false;
 
@@ -1780,8 +1779,6 @@ void read_inputdevice_config (struct uae_prefs *pr, const TCHAR *option, TCHAR *
 		tid->custom = 0;
 		tid->empty = false;
 		tid->disabled = false;
-		tid->joystick = joystick;
-		tid->devtype = devtype;
 		return;
 	}
 	if (!_tcscmp (p2, _T("friendlyname"))) {
@@ -1790,23 +1787,17 @@ void read_inputdevice_config (struct uae_prefs *pr, const TCHAR *option, TCHAR *
 		tid->custom = 0;
 		tid->empty = false;
 		tid->disabled = false;
-		tid->joystick = joystick;
-		tid->devtype = devtype;
 		return;
 	}
 	if (!_tcscmp (p2, _T("custom"))) {
 		p = value;
 		tid->custom = getnum(&p);
 		tid->empty = false;
-		tid->joystick = joystick;
-		tid->devtype = devtype;
 		return;
 	}
 	if (!_tcscmp(p2, _T("empty"))) {
 		p = value;
 		tid->empty = getnum(&p);
-		tid->joystick = joystick;
-		tid->devtype = devtype;
 		// don't wait for mapping data because it might not exist but device still might be
 		// mapped in game ports panel. Don't lose device data if it isn't connected.
 		if (tid->name && tid->configname && !tid->disabled && devtype != IDTYPE_KEYBOARD) {
@@ -1819,8 +1810,6 @@ void read_inputdevice_config (struct uae_prefs *pr, const TCHAR *option, TCHAR *
 	if (!_tcscmp(p2, _T("disabled"))) {
 		p = value;
 		tid->disabled = getnum(&p);
-		tid->joystick = joystick;
-		tid->devtype = devtype;
 		if (tid->devtype == IDTYPE_INTERNALEVENT && devnum < INTERNALEVENT_COUNT) {
 			id = &pr->internalevent_settings[idnum][devnum];
 			id->enabled = tid->disabled == 0;
@@ -1863,7 +1852,7 @@ void read_inputdevice_config (struct uae_prefs *pr, const TCHAR *option, TCHAR *
 		newdev = true;
 		if (newdevnum >= 0) {
 			temp_uid_index[devnum][tid->devtype] = newdevnum;
-			write_log(_T("%d %d: %d -> %d (%s)\n"), idnum, tid->devtype, devnum, temp_uid_index[devnum][tid->devtype], tid->name);
+			write_log(_T("%d %d: %d -> %d (%s)\n"), idnum, tid->devtype, devnum, temp_uid_index[devnum][tid->devtype], tid->name ? tid->name : _T(""));
 			tid->matcheddevices[devnum] = newdevnum;
 			if (idnum == 0) {
 				gp_swappeddevices[devnum][tid->devtype] = newdevnum;
@@ -1925,8 +1914,8 @@ void read_inputdevice_config (struct uae_prefs *pr, const TCHAR *option, TCHAR *
 		tid->initialized = true;
 		// device didn't exist but keep the data
 		if (newmissingdev && tid->nonmatcheddevices[tid->devtype] >= 0) {
-			id->configname = my_strdup(tid->configname);
-			id->name = my_strdup(tid->name);
+			id->configname = tid->configname ? my_strdup(tid->configname) : NULL;
+			id->name = tid->name ? my_strdup(tid->name) : NULL;
 		}
 		xfree(tid->configname);
 		xfree(tid->name);

@@ -102,6 +102,17 @@ run_case() {
     echo "ok: $name"
 }
 
+# Older Qt launchers could append the keyboard identity after the binding.
+cat > "$WORK/early-binding.uae" <<EOF
+input.config=1
+input.1.keyboard.0.button.35.KEY_35=KEY_SPACE.0
+input.1.keyboard.0.friendlyname=Unix Keyboard
+input.1.keyboard.0.name=unix.keyboard
+input.1.keyboard.0.empty=false
+input.1.keyboard.0.disabled=false
+EOF
+run_case early-binding "$WORK/early-binding.uae" "input.1.keyboard.0.button.35.KEY_35"
+
 cat > "$WORK/a4000.uae" <<EOF
 config_description=Roundtrip A4000
 cpu_model=68040
