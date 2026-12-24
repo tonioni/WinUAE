@@ -182,6 +182,18 @@ This currently produces a `.tar.gz` package and, when Debian packaging tools
 are available, a `.deb` package with shared-library dependencies inferred by
 `dpkg-shlibdeps`. The Debian package installs the emulator as `winuae`.
 
+On Fedora and openSUSE, install `rpm-build` and run the following
+commands from the source directory to build an RPM for the host system.
+
+```sh
+cmake -S . -B build-rpm -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build-rpm --parallel
+(cd build-rpm && cpack -G RPM)
+```
+
+The RPM is written to `build-rpm/`. Build it on the target distribution
+so its shared library requirements match the available packages.
+
 For a Debian/Ubuntu package build from a clean CMake directory, use:
 
 ```sh
