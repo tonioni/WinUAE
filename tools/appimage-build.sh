@@ -22,11 +22,17 @@ output_dir="${WINUAE_APPIMAGE_OUTPUT_DIR:-}"
 jobs="${WINUAE_APPIMAGE_JOBS:-}"
 cmake_args=()
 
+arch="$(uname -m)"
+case "${arch}" in
+    x86_64|aarch64) ;;
+    *) echo "Unsupported AppImage architecture: ${arch}" >&2; exit 1 ;;
+esac
+
 # AppImage tooling. Pin these via the environment for reproducible releases.
 tool_cache="${WINUAE_APPIMAGE_TOOL_DIR:-${build_dir}/appimage-tools}"
-linuxdeploy_url="${WINUAE_APPIMAGE_LINUXDEPLOY_URL:-https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage}"
-linuxdeploy_qt_url="${WINUAE_APPIMAGE_LINUXDEPLOY_QT_URL:-https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage}"
-appimagetool_url="${WINUAE_APPIMAGE_APPIMAGETOOL_URL:-https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage}"
+linuxdeploy_url="${WINUAE_APPIMAGE_LINUXDEPLOY_URL:-https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${arch}.AppImage}"
+linuxdeploy_qt_url="${WINUAE_APPIMAGE_LINUXDEPLOY_QT_URL:-https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${arch}.AppImage}"
+appimagetool_url="${WINUAE_APPIMAGE_APPIMAGETOOL_URL:-https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${arch}.AppImage}"
 
 usage() {
     cat <<EOF
@@ -94,7 +100,7 @@ if [ -z "${output_dir}" ]; then
 fi
 
 # Derive the version the same way CMake does, so the AppImage filename matches
-# the .deb/DMG (WinUAE-<major>.<minor>.<subrev>-x86_64.AppImage).
+# the .deb/DMG (WinUAE-<major>.<minor>.<subrev>-${arch}.AppImage).
 read_version_field() {
     local macro="$1"
     sed -n "s/^#define ${macro}[[:space:]]\\+\\([0-9]\\+\\).*/\\1/p" \
@@ -233,9 +239,9 @@ fetch_tool() {
         chmod +x "${dest}"
     fi
 }
-linuxdeploy="${tool_cache}/linuxdeploy-x86_64.AppImage"
-linuxdeploy_qt="${tool_cache}/linuxdeploy-plugin-qt-x86_64.AppImage"
-appimagetool="${tool_cache}/appimagetool-x86_64.AppImage"
+linuxdeploy="${tool_cache}/linuxdeploy-${arch}.AppImage"
+linuxdeploy_qt="${tool_cache}/linuxdeploy-plugin-qt-${arch}.AppImage"
+appimagetool="${tool_cache}/appimagetool-${arch}.AppImage"
 fetch_tool "${linuxdeploy_url}" "${linuxdeploy}"
 fetch_tool "${linuxdeploy_qt_url}" "${linuxdeploy_qt}"
 fetch_tool "${appimagetool_url}" "${appimagetool}"
@@ -244,9 +250,10 @@ fetch_tool "${appimagetool_url}" "${appimagetool}"
 export APPIMAGE_EXTRACT_AND_RUN="${APPIMAGE_EXTRACT_AND_RUN:-1}"
 # linuxdeploy-plugin-qt is discovered by name on PATH.
 export PATH="${tool_cache}:${PATH}"
-# Name the artifact WinUAE-<version>-x86_64.AppImage.
+# Name the artifact WinUAE-<version>-${arch}.AppImage.
+export ARCH="${arch}"
 export VERSION="${version}"
-export OUTPUT="${output_dir}/WinUAE-${version}-x86_64.AppImage"
+export OUTPUT="${output_dir}/WinUAE-${version}-${arch}.AppImage"
 
 mkdir -p "${output_dir}"
 
