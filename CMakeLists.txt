@@ -3042,7 +3042,7 @@ if(TARGET winuae_unix AND NOT APPLE)
     install(PROGRAMS "$<TARGET_FILE:winuae_unix>"
         DESTINATION "${CMAKE_INSTALL_BINDIR}"
     )
-    install(FILES README_unix.md
+    install(FILES README_unix.md COPYING
         DESTINATION "${CMAKE_INSTALL_DOCDIR}"
     )
     install(DIRECTORY od-win32/resources/
@@ -3178,6 +3178,18 @@ if(NOT APPLE)
             "${CMAKE_CURRENT_SOURCE_DIR}/packaging/debian/postinst"
             "${CMAKE_CURRENT_SOURCE_DIR}/packaging/debian/postrm"
         )
+
+        # Generate RPMs explicitly with cpack -G RPM. The default package
+        # target must remain usable without rpmbuild on Debian hosts.
+        set(CPACK_RPM_PACKAGE_NAME "winuae")
+        set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+        set(CPACK_RPM_PACKAGE_LICENSE "GPL-2.0-or-later")
+        set(CPACK_RPM_PACKAGE_URL "https://www.winuae.net/")
+        set(CPACK_RPM_PACKAGE_RELOCATABLE OFF)
+        set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+            "/usr/share/metainfo" "/usr/share/applications" "/usr/share/mime" "/usr/share/mime/packages"
+            "/usr/share/icons" "/usr/share/icons/hicolor"
+            "/usr/share/icons/hicolor/256x256" "/usr/share/icons/hicolor/256x256/apps")
     endif()
     include(CPack)
     if(TARGET package AND TARGET winuae_unix)
