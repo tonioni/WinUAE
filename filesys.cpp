@@ -6067,12 +6067,12 @@ static void	action_create_dir(TrapContext *ctx, Unit *unit, dpacket *packet)
 		PUT_PCK_RES2 (packet, dos_errno ());
 		return;
 	}
-	aino->shlock = 1;
+	aino->elock = 1;
 	fsdb_set_file_attrs (aino);
 	de_recycle_aino (unit, aino);
 	notify_check(ctx, unit, aino);
 	updatedirtime (aino, 0);
-	PUT_PCK_RES1(packet, make_lock(ctx, unit, aino->uniq, -2) >> 2);
+	PUT_PCK_RES1(packet, make_lock(ctx, unit, aino->uniq, -1) >> 2);
 	gui_flicker_led (UNIT_LED(unit), unit->unit, 2);
 }
 
