@@ -4781,7 +4781,7 @@ static int filesys_readdir(struct fs_dirhandle *d, TCHAR *fn, uae_u64 *uniq)
 	return ok;
 }
 
-static int action_examine_all_do(TrapContext *ctx, Unit *unit, uaecptr lock, ExAllKey *eak, uaecptr exalldata, uae_u32 exalldatasize, uae_u32 type, uaecptr control)
+static int action_examine_all_do(TrapContext *ctx, Unit *unit, uaecptr lock, ExAllKey *eak, uaecptr exalldata, uae_u32 exalldatasize, uae_u32 type, uaecptr control, uae_u32 *doserr)
 {
 	a_inode *aino, *base = NULL;
 	int ok;
@@ -4793,6 +4793,11 @@ static int action_examine_all_do(TrapContext *ctx, Unit *unit, uaecptr lock, ExA
 		base = aino_from_lock(ctx, unit, lock);
 	if (base == 0)
 		base = &unit->rootnode;
+	if (!base->dir) {
+		*doserr = ERROR_OBJECT_WRONG_TYPE;
+		write_log(_T("FILESYS: EXALL called on non-directory\n"));
+		return 0;
+	}
 	for (;;) {
 		uae_u64 uniq = 0;
 		d = eak->dirhandle;
@@ -5171,6 +5176,7 @@ static void action_examine_next(TrapContext *ctx, Unit *unit, dpacket *packet, b
 	uaecptr info = GET_PCK_ARG2 (packet) << 2;
 	a_inode *aino = 0, *daino = 0;
 	uae_u32 uniq;
+	int err = ERROR_NO_MORE_ENTRIES;
 
 	TRACE((_T("ACTION_EXAMINE_NEXT(0x%x,0x%x,%d)\n"), lock, info, largefilesize));
 	gui_flicker_led (UNIT_LED(unit), unit->unit, 1);
@@ -5186,12 +5192,13 @@ static void action_examine_next(TrapContext *ctx, Unit *unit, dpacket *packet, b
 			// first exnext
 			if (!aino->dir) {
 				write_log (_T("ExNext called for a file! %s:%d (Houston?)\n"), aino->nname, uniq);
-				goto no_more_entries;
+				err = ERROR_OBJECT_WRONG_TYPE;
+				goto error;
 			}
 			if (aino->exnext_count++ == 0)
 				populate_directory (unit, aino);
 			if (!aino->child)
-				goto no_more_entries;
+				goto error;
 			daino = aino->child;
 		} else {
 			daino = lookup_aino(unit, uniq);
@@ -5234,10 +5241,10 @@ static void action_examine_next(TrapContext *ctx, Unit *unit, dpacket *packet, b
 			}
 		}
 		if (!daino)
-			goto no_more_entries;
+			goto error;
 		if (daino->parent != aino) {
 			write_log(_T("Houston, we have a BIG problem. %s is not parent of %s\n"), daino->nname, aino->nname);
-			goto no_more_entries;
+			goto error;
 		}
 		uniq = daino->uniq;
 		if (daino->mountcount != unit->mountcount)
@@ -5247,10 +5254,10 @@ static void action_examine_next(TrapContext *ctx, Unit *unit, dpacket *packet, b
 		return;
 	}
 
-no_more_entries:
+error:
 	free_exkey(unit, aino);
 	PUT_PCK_RES1(packet, DOS_FALSE);
-	PUT_PCK_RES2 (packet, ERROR_NO_MORE_ENTRIES);
+	PUT_PCK_RES2 (packet, err);
 }
 
 static void do_find(TrapContext *ctx, Unit *unit, dpacket *packet, int mode, int create, int fallback)
