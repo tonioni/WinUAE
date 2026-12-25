@@ -3028,15 +3028,23 @@ static a_inode *new_child_aino(Unit *unit, a_inode *base, TCHAR *rel)
 	return aino;
 }
 
-static a_inode *create_child_aino (Unit *unit, a_inode *base, TCHAR *rel, int isdir)
+static a_inode *create_child_aino (Unit *unit, a_inode *base, TCHAR *rel, int isdir, int *err)
 {
+	if (_tcslen(rel) > MAX_FILE_NAME_LENGHT) {
+		*err = ERROR_INVALID_COMPONENT_NAME;
+		return NULL;
+	}
+
 	a_inode *aino = xcalloc (a_inode, 1);
-	if (aino == 0)
+	if (aino == 0) {
+		*err = ERROR_NO_FREE_STORE;
 		return 0;
+	}
 
 	aino->nname = create_nname (unit, base, rel);
 	if (!aino->nname) {
 		free_aino(aino);
+		*err = ERROR_NO_FREE_STORE;
 		return 0;
 	}
 	aino->aname = my_strdup (rel);
@@ -4329,15 +4337,15 @@ static void get_fileinfo(TrapContext *ctx, Unit *unit, dpacket *packet, uaecptr 
 	TRACE((_T("name=\"%s\"\n"), xs));
 	x2 = x = ua_fs (xs, -1);
 	n = uaestrlen(x);
-	if (n > 107)
-		n = 107;
+	if (n > MAX_FILE_NAME_LENGHT)
+		n = MAX_FILE_NAME_LENGHT;
 	if (n > abs(currprefs.filesys_max_name))
 		n = abs(currprefs.filesys_max_name);
 	i = 8;
 	put_byte_host(buf + i, n); i++;
 	while (n--)
 		put_byte_host(buf + i, *x), i++, x++;
-	while (i < 108)
+	while (i < MAX_FILE_NAME_LENGHT - 1)
 		put_byte_host(buf + i, 0), i++;
 	xfree (x2);
 
@@ -4893,7 +4901,7 @@ static int action_examine_all(TrapContext *ctx, Unit *unit, dpacket *packet)
 			doserr = ERROR_OBJECT_WRONG_TYPE;
 			goto fail;
 		}
-		if (!action_examine_all_do(ctx, unit, lock, eak, exalldata, exalldatasize, type, control))
+		if (!action_examine_all_do(ctx, unit, lock, eak, exalldata, exalldatasize, type, control, &doserr))
 			goto fail;
 		if (trap_get_long(ctx, control + 0) == 0) {
 			/* uh, no space for first entry.. */
@@ -4918,7 +4926,7 @@ static int action_examine_all(TrapContext *ctx, Unit *unit, dpacket *packet)
 			goto fail;
 		eak->dirhandle = d;
 		trap_put_long(ctx, control + 4, eak->id);
-		if (!action_examine_all_do(ctx, unit, lock, eak, exalldata, exalldatasize, type, control))
+		if (!action_examine_all_do(ctx, unit, lock, eak, exalldata, exalldatasize, type, control, &doserr))
 			goto fail;
 		if (trap_get_long(ctx, control + 0) == 0) {
 			/* uh, no space for first entry.. */
@@ -5328,10 +5336,12 @@ static void do_find(TrapContext *ctx, Unit *unit, dpacket *packet, int mode, int
 		return;
 	} else {
 		/* Object does not exist. aino points to containing directory. */
-		aino = create_child_aino(unit, aino, my_strdup (bstr_cut(ctx, unit, name)), 0);
+		TCHAR *rel = my_strdup(bstr_cut(ctx, unit, name));
+		aino = create_child_aino(unit, aino, rel, 0, &err);
+		xfree(rel);
 		if (aino == 0) {
 			PUT_PCK_RES1 (packet, DOS_FALSE);
-			PUT_PCK_RES2 (packet, ERROR_DISK_IS_FULL); /* best we can do */
+			PUT_PCK_RES2 (packet, err);
 			return;
 		}
 		aino_created = 1;
@@ -6040,10 +6050,10 @@ static void	action_create_dir(TrapContext *ctx, Unit *unit, dpacket *packet)
 		return;
 	}
 	/* Object does not exist. aino points to containing directory. */
-	aino = create_child_aino(unit, aino, my_strdup (bstr_cut(ctx, unit, name)), 1);
+	aino = create_child_aino(unit, aino, my_strdup (bstr_cut(ctx, unit, name)), 1, &err);
 	if (aino == 0) {
 		PUT_PCK_RES1 (packet, DOS_FALSE);
-		PUT_PCK_RES2 (packet, ERROR_DISK_IS_FULL); /* best we can do */
+		PUT_PCK_RES2 (packet, err);
 		return;
 	}
 
@@ -6358,10 +6368,10 @@ static void	action_rename_object(TrapContext *ctx, Unit *unit, dpacket *packet)
 		return;
 	}
 
-	a2 = create_child_aino (unit, a2, bstr_cut(ctx, unit, name2), a1->dir);
+	a2 = create_child_aino (unit, a2, bstr_cut(ctx, unit, name2), a1->dir, &err1);
 	if (a2 == 0) {
 		PUT_PCK_RES1 (packet, DOS_FALSE);
-		PUT_PCK_RES2 (packet, ERROR_DISK_IS_FULL); /* best we can do */
+		PUT_PCK_RES2 (packet, err1);
 		return;
 	}
 
