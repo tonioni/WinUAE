@@ -5533,8 +5533,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 	uae_u32 actual = 0;
 
 	if (k == 0) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
-		/* PUT_PCK_RES2 (packet, EINVAL); */
+		PUT_PCK_RES1 (packet, -1);
 		return;
 	}
 	TRACE((_T("ACTION_READ(%s,0x%x,%d)\n"), k->aino->nname, addr, size));
@@ -5571,7 +5570,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 			/* ugh this is inefficient but easy */
 
 			if (key_seek(k, k->file_pos, SEEK_SET) < 0) {
-				PUT_PCK_RES1 (packet, 0);
+				PUT_PCK_RES1 (packet, -1);
 				PUT_PCK_RES2 (packet, dos_errno ());
 				return;
 			}
@@ -5586,7 +5585,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 			actual = fs_read (k->fd, buf, size);
 
 			if ((uae_s32)actual == -1) {
-				PUT_PCK_RES1 (packet, 0);
+				PUT_PCK_RES1 (packet, -1);
 				PUT_PCK_RES2 (packet, dos_errno ());
 			} else {
 				PUT_PCK_RES1 (packet, actual);
@@ -5601,7 +5600,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 	if (size) {
 
 		if (key_seek(k, k->file_pos, SEEK_SET) < 0) {
-			PUT_PCK_RES1(packet, 0);
+			PUT_PCK_RES1(packet, -1);
 			PUT_PCK_RES2(packet, dos_errno());
 			return;
 		}
@@ -5639,7 +5638,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 			PUT_PCK_RES1 (packet, 0);
 			PUT_PCK_RES2 (packet, 0);
 		} else if (actual < 0) {
-			PUT_PCK_RES1 (packet, 0);
+			PUT_PCK_RES1 (packet, -1);
 			PUT_PCK_RES2 (packet, dos_errno ());
 		} else {
 			PUT_PCK_RES1 (packet, actual);
@@ -5659,8 +5658,7 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 	uae_u8 *buf;
 
 	if (k == 0) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
-		/* PUT_PCK_RES2 (packet, EINVAL); */
+		PUT_PCK_RES1 (packet, -1);
 		return;
 	}
 
@@ -5668,7 +5666,7 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 	TRACE((_T("ACTION_WRITE(%s,0x%x,%d)\n"), k->aino->nname, addr, size));
 
 	if (is_writeprotected(unit) || k->aino->vfso) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, ERROR_DISK_WRITE_PROTECTED);
 		return;
 	}
@@ -5682,7 +5680,7 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 	} else if (trap_valid_address(ctx, addr, size)) {
 
 		if (key_seek(k, k->file_pos, SEEK_SET) < 0) {
-			PUT_PCK_RES1(packet, 0);
+			PUT_PCK_RES1(packet, -1);
 			PUT_PCK_RES2(packet, dos_errno());
 			return;
 		}
@@ -5719,7 +5717,7 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 		/* ugh this is inefficient but easy */
 
 		if (key_seek(k, k->file_pos, SEEK_SET) < 0) {
-			PUT_PCK_RES1 (packet, 0);
+			PUT_PCK_RES1 (packet, -1);
 			PUT_PCK_RES2 (packet, dos_errno ());
 			return;
 		}
