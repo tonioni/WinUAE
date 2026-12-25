@@ -5630,6 +5630,21 @@ static void print_inst(void)
 
 
 #ifdef UAE
+/* Must compiled code for this instruction set regs.fpu_state, as
+ * fpuop_arithmetic() and maybe_idle_state() do in the interpreter? */
+static bool jit_sets_fpu_state(uae_u32 opcode)
+{
+	switch (table68k[cft_map(opcode)].mnemo) {
+	case i_FPP:
+		return true;
+	case i_FBcc:
+	case i_FScc:
+		return currprefs.fpu_model == 68881 || currprefs.fpu_model == 68882;
+	default:
+		return false;
+	}
+}
+
 void compile_block(cpu_history *pc_hist, int blocklen, int totcycles)
 {
 	if (cache_enabled && compiled_code && currprefs.cpu_model >= 68020) {
@@ -5650,6 +5665,7 @@ static void compile_block(cpu_history* pc_hist, int blocklen)
 		int i;
 		int r;
 		int was_comp=0;
+		bool fpu_state_set=false;
 		uae_u8 liveflags[MAXRUN+1];
 #if USE_CHECKSUM_INFO
 		bool trace_in_rom = isinrom((uintptr)pc_hist[0].location) != 0;
@@ -5898,6 +5914,13 @@ static void compile_block(cpu_history* pc_hist, int blocklen)
 						compemu_raw_mov_l_mi((uintptr)&regs.fault_pc, ((uintptr)(pc_hist[i].location)) - MEMBaseDiff);
 #endif
 
+					/* Otherwise FSAVE stores a null frame, and the OS loses
+					 * FP0-FP7 at a task switch. Once per block, and again
+					 * after an interpreted instruction: FRESTORE clears it. */
+					if (!fpu_state_set && jit_sets_fpu_state(opcode)) {
+						mov_l_mi(JITPTR &regs.fpu_state, 1);
+						fpu_state_set=true;
+					}
 					comptbl[opcode](opcode);
 					freescratch();
 					if (!(liveflags[i+1] & FLAG_CZNV)) {
@@ -5966,6 +5989,7 @@ static void compile_block(cpu_history* pc_hist, int blocklen)
 						flush(1);
 						was_comp=0;
 					}
+					fpu_state_set=false;
 					compemu_raw_mov_l_ri(REG_PAR1,(uae_u32)opcode);
 #if USE_NORMAL_CALLING_CONVENTION
 					raw_push_l_r(REG_PAR1);
