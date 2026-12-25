@@ -3028,15 +3028,23 @@ static a_inode *new_child_aino(Unit *unit, a_inode *base, TCHAR *rel)
 	return aino;
 }
 
-static a_inode *create_child_aino (Unit *unit, a_inode *base, TCHAR *rel, int isdir)
+static a_inode *create_child_aino (Unit *unit, a_inode *base, TCHAR *rel, int isdir, int *err)
 {
+	if (_tcslen(rel) > MAX_FILE_NAME_LENGHT) {
+		*err = ERROR_INVALID_COMPONENT_NAME;
+		return NULL;
+	}
+
 	a_inode *aino = xcalloc (a_inode, 1);
-	if (aino == 0)
+	if (aino == 0) {
+		*err = ERROR_NO_FREE_STORE;
 		return 0;
+	}
 
 	aino->nname = create_nname (unit, base, rel);
 	if (!aino->nname) {
 		free_aino(aino);
+		*err = ERROR_NO_FREE_STORE;
 		return 0;
 	}
 	aino->aname = my_strdup (rel);
@@ -4329,15 +4337,15 @@ static void get_fileinfo(TrapContext *ctx, Unit *unit, dpacket *packet, uaecptr 
 	TRACE((_T("name=\"%s\"\n"), xs));
 	x2 = x = ua_fs (xs, -1);
 	n = uaestrlen(x);
-	if (n > 107)
-		n = 107;
+	if (n > MAX_FILE_NAME_LENGHT)
+		n = MAX_FILE_NAME_LENGHT;
 	if (n > abs(currprefs.filesys_max_name))
 		n = abs(currprefs.filesys_max_name);
 	i = 8;
 	put_byte_host(buf + i, n); i++;
 	while (n--)
 		put_byte_host(buf + i, *x), i++, x++;
-	while (i < 108)
+	while (i < MAX_FILE_NAME_LENGHT - 1)
 		put_byte_host(buf + i, 0), i++;
 	xfree (x2);
 
@@ -4773,7 +4781,7 @@ static int filesys_readdir(struct fs_dirhandle *d, TCHAR *fn, uae_u64 *uniq)
 	return ok;
 }
 
-static int action_examine_all_do(TrapContext *ctx, Unit *unit, uaecptr lock, ExAllKey *eak, uaecptr exalldata, uae_u32 exalldatasize, uae_u32 type, uaecptr control)
+static int action_examine_all_do(TrapContext *ctx, Unit *unit, uaecptr lock, ExAllKey *eak, uaecptr exalldata, uae_u32 exalldatasize, uae_u32 type, uaecptr control, uae_u32 *doserr)
 {
 	a_inode *aino, *base = NULL;
 	int ok;
@@ -4785,6 +4793,11 @@ static int action_examine_all_do(TrapContext *ctx, Unit *unit, uaecptr lock, ExA
 		base = aino_from_lock(ctx, unit, lock);
 	if (base == 0)
 		base = &unit->rootnode;
+	if (!base->dir) {
+		*doserr = ERROR_OBJECT_WRONG_TYPE;
+		write_log(_T("FILESYS: EXALL called on non-directory\n"));
+		return 0;
+	}
 	for (;;) {
 		uae_u64 uniq = 0;
 		d = eak->dirhandle;
@@ -4893,7 +4906,7 @@ static int action_examine_all(TrapContext *ctx, Unit *unit, dpacket *packet)
 			doserr = ERROR_OBJECT_WRONG_TYPE;
 			goto fail;
 		}
-		if (!action_examine_all_do(ctx, unit, lock, eak, exalldata, exalldatasize, type, control))
+		if (!action_examine_all_do(ctx, unit, lock, eak, exalldata, exalldatasize, type, control, &doserr))
 			goto fail;
 		if (trap_get_long(ctx, control + 0) == 0) {
 			/* uh, no space for first entry.. */
@@ -4918,7 +4931,7 @@ static int action_examine_all(TrapContext *ctx, Unit *unit, dpacket *packet)
 			goto fail;
 		eak->dirhandle = d;
 		trap_put_long(ctx, control + 4, eak->id);
-		if (!action_examine_all_do(ctx, unit, lock, eak, exalldata, exalldatasize, type, control))
+		if (!action_examine_all_do(ctx, unit, lock, eak, exalldata, exalldatasize, type, control, &doserr))
 			goto fail;
 		if (trap_get_long(ctx, control + 0) == 0) {
 			/* uh, no space for first entry.. */
@@ -5163,6 +5176,7 @@ static void action_examine_next(TrapContext *ctx, Unit *unit, dpacket *packet, b
 	uaecptr info = GET_PCK_ARG2 (packet) << 2;
 	a_inode *aino = 0, *daino = 0;
 	uae_u32 uniq;
+	int err = ERROR_NO_MORE_ENTRIES;
 
 	TRACE((_T("ACTION_EXAMINE_NEXT(0x%x,0x%x,%d)\n"), lock, info, largefilesize));
 	gui_flicker_led (UNIT_LED(unit), unit->unit, 1);
@@ -5178,12 +5192,13 @@ static void action_examine_next(TrapContext *ctx, Unit *unit, dpacket *packet, b
 			// first exnext
 			if (!aino->dir) {
 				write_log (_T("ExNext called for a file! %s:%d (Houston?)\n"), aino->nname, uniq);
-				goto no_more_entries;
+				err = ERROR_OBJECT_WRONG_TYPE;
+				goto error;
 			}
 			if (aino->exnext_count++ == 0)
 				populate_directory (unit, aino);
 			if (!aino->child)
-				goto no_more_entries;
+				goto error;
 			daino = aino->child;
 		} else {
 			daino = lookup_aino(unit, uniq);
@@ -5226,10 +5241,10 @@ static void action_examine_next(TrapContext *ctx, Unit *unit, dpacket *packet, b
 			}
 		}
 		if (!daino)
-			goto no_more_entries;
+			goto error;
 		if (daino->parent != aino) {
 			write_log(_T("Houston, we have a BIG problem. %s is not parent of %s\n"), daino->nname, aino->nname);
-			goto no_more_entries;
+			goto error;
 		}
 		uniq = daino->uniq;
 		if (daino->mountcount != unit->mountcount)
@@ -5239,10 +5254,10 @@ static void action_examine_next(TrapContext *ctx, Unit *unit, dpacket *packet, b
 		return;
 	}
 
-no_more_entries:
+error:
 	free_exkey(unit, aino);
 	PUT_PCK_RES1(packet, DOS_FALSE);
-	PUT_PCK_RES2 (packet, ERROR_NO_MORE_ENTRIES);
+	PUT_PCK_RES2 (packet, err);
 }
 
 static void do_find(TrapContext *ctx, Unit *unit, dpacket *packet, int mode, int create, int fallback)
@@ -5328,10 +5343,12 @@ static void do_find(TrapContext *ctx, Unit *unit, dpacket *packet, int mode, int
 		return;
 	} else {
 		/* Object does not exist. aino points to containing directory. */
-		aino = create_child_aino(unit, aino, my_strdup (bstr_cut(ctx, unit, name)), 0);
+		TCHAR *rel = my_strdup(bstr_cut(ctx, unit, name));
+		aino = create_child_aino(unit, aino, rel, 0, &err);
+		xfree(rel);
 		if (aino == 0) {
 			PUT_PCK_RES1 (packet, DOS_FALSE);
-			PUT_PCK_RES2 (packet, ERROR_DISK_IS_FULL); /* best we can do */
+			PUT_PCK_RES2 (packet, err);
 			return;
 		}
 		aino_created = 1;
@@ -5516,8 +5533,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 	uae_u32 actual = 0;
 
 	if (k == 0) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
-		/* PUT_PCK_RES2 (packet, EINVAL); */
+		PUT_PCK_RES1 (packet, -1);
 		return;
 	}
 	TRACE((_T("ACTION_READ(%s,0x%x,%d)\n"), k->aino->nname, addr, size));
@@ -5554,7 +5570,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 			/* ugh this is inefficient but easy */
 
 			if (key_seek(k, k->file_pos, SEEK_SET) < 0) {
-				PUT_PCK_RES1 (packet, 0);
+				PUT_PCK_RES1 (packet, -1);
 				PUT_PCK_RES2 (packet, dos_errno ());
 				return;
 			}
@@ -5569,7 +5585,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 			actual = fs_read (k->fd, buf, size);
 
 			if ((uae_s32)actual == -1) {
-				PUT_PCK_RES1 (packet, 0);
+				PUT_PCK_RES1 (packet, -1);
 				PUT_PCK_RES2 (packet, dos_errno ());
 			} else {
 				PUT_PCK_RES1 (packet, actual);
@@ -5584,7 +5600,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 	if (size) {
 
 		if (key_seek(k, k->file_pos, SEEK_SET) < 0) {
-			PUT_PCK_RES1(packet, 0);
+			PUT_PCK_RES1(packet, -1);
 			PUT_PCK_RES2(packet, dos_errno());
 			return;
 		}
@@ -5622,7 +5638,7 @@ static void	action_read(TrapContext *ctx, Unit *unit, dpacket *packet)
 			PUT_PCK_RES1 (packet, 0);
 			PUT_PCK_RES2 (packet, 0);
 		} else if (actual < 0) {
-			PUT_PCK_RES1 (packet, 0);
+			PUT_PCK_RES1 (packet, -1);
 			PUT_PCK_RES2 (packet, dos_errno ());
 		} else {
 			PUT_PCK_RES1 (packet, actual);
@@ -5642,8 +5658,7 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 	uae_u8 *buf;
 
 	if (k == 0) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
-		/* PUT_PCK_RES2 (packet, EINVAL); */
+		PUT_PCK_RES1 (packet, -1);
 		return;
 	}
 
@@ -5651,7 +5666,7 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 	TRACE((_T("ACTION_WRITE(%s,0x%x,%d)\n"), k->aino->nname, addr, size));
 
 	if (is_writeprotected(unit) || k->aino->vfso) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, ERROR_DISK_WRITE_PROTECTED);
 		return;
 	}
@@ -5665,7 +5680,7 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 	} else if (trap_valid_address(ctx, addr, size)) {
 
 		if (key_seek(k, k->file_pos, SEEK_SET) < 0) {
-			PUT_PCK_RES1(packet, 0);
+			PUT_PCK_RES1(packet, -1);
 			PUT_PCK_RES2(packet, dos_errno());
 			return;
 		}
@@ -5702,7 +5717,7 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 		/* ugh this is inefficient but easy */
 
 		if (key_seek(k, k->file_pos, SEEK_SET) < 0) {
-			PUT_PCK_RES1 (packet, 0);
+			PUT_PCK_RES1 (packet, -1);
 			PUT_PCK_RES2 (packet, dos_errno ());
 			return;
 		}
@@ -6040,10 +6055,10 @@ static void	action_create_dir(TrapContext *ctx, Unit *unit, dpacket *packet)
 		return;
 	}
 	/* Object does not exist. aino points to containing directory. */
-	aino = create_child_aino(unit, aino, my_strdup (bstr_cut(ctx, unit, name)), 1);
+	aino = create_child_aino(unit, aino, my_strdup (bstr_cut(ctx, unit, name)), 1, &err);
 	if (aino == 0) {
 		PUT_PCK_RES1 (packet, DOS_FALSE);
-		PUT_PCK_RES2 (packet, ERROR_DISK_IS_FULL); /* best we can do */
+		PUT_PCK_RES2 (packet, err);
 		return;
 	}
 
@@ -6052,12 +6067,12 @@ static void	action_create_dir(TrapContext *ctx, Unit *unit, dpacket *packet)
 		PUT_PCK_RES2 (packet, dos_errno ());
 		return;
 	}
-	aino->shlock = 1;
+	aino->elock = 1;
 	fsdb_set_file_attrs (aino);
 	de_recycle_aino (unit, aino);
 	notify_check(ctx, unit, aino);
 	updatedirtime (aino, 0);
-	PUT_PCK_RES1(packet, make_lock(ctx, unit, aino->uniq, -2) >> 2);
+	PUT_PCK_RES1(packet, make_lock(ctx, unit, aino->uniq, -1) >> 2);
 	gui_flicker_led (UNIT_LED(unit), unit->unit, 2);
 }
 
@@ -6086,7 +6101,7 @@ static void	action_examine_fh(TrapContext *ctx, Unit *unit, dpacket *packet, boo
 static void	action_set_file_size(TrapContext *ctx, Unit *unit, dpacket *packet)
 {
 	Key *k, *k1;
-	off_t offset = GET_PCK_ARG2 (packet);
+	int pos = GET_PCK_ARG2 (packet);
 	int mode = (uae_s32)GET_PCK_ARG3 (packet);
 	int whence = SEEK_CUR;
 
@@ -6095,23 +6110,38 @@ static void	action_set_file_size(TrapContext *ctx, Unit *unit, dpacket *packet)
 	if (mode < 0)
 		whence = SEEK_SET;
 
-	TRACE((_T("ACTION_SET_FILE_SIZE(0x%lx, %d, 0x%x)\n"), GET_PCK_ARG1 (packet), offset, mode));
+	TRACE((_T("ACTION_SET_FILE_SIZE(0x%lx, %d, 0x%x)\n"), GET_PCK_ARG1 (packet), pos, mode));
 
 	k = lookup_key (unit, GET_PCK_ARG1 (packet));
 	if (k == 0) {
-		PUT_PCK_RES1 (packet, DOS_TRUE);
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, ERROR_OBJECT_NOT_AROUND);
 		return;
 	}
 	if (k->aino->vfso) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, ERROR_DISK_WRITE_PROTECTED);
 		return;
 	}
 
+	uae_s64 filesize = key_filesize(k);
+	uae_s64 cur = k->file_pos;
+	uae_s64 temppos = 0;
+	if (whence == SEEK_CUR)
+		temppos = cur + pos;
+	if (whence == SEEK_SET)
+		temppos = pos;
+	if (whence == SEEK_END)
+		temppos = filesize + pos;
+	if (temppos < 0) {
+		PUT_PCK_RES1(packet, -1);
+		PUT_PCK_RES2(packet, ERROR_BAD_NUMBER);
+		return;
+	}
+
 	/* Fail if file is >=2G, it is not safe operation. */
-	if (key_filesize(k) > MAXFILESIZE32_2G) {
-		PUT_PCK_RES1 (packet, DOS_TRUE);
+	if (filesize > MAXFILESIZE32_2G) {
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, ERROR_BAD_NUMBER); /* ? */
 		return;
 	}
@@ -6122,30 +6152,36 @@ static void	action_set_file_size(TrapContext *ctx, Unit *unit, dpacket *packet)
 	 * so far that these pointers do not become invalid.  */
 	for (k1 = unit->keys; k1; k1 = k1->next) {
 		if (k != k1 && k->aino == k1->aino) {
-			if (k1->file_pos > offset)
-				offset = (off_t)k1->file_pos;
+			if (k1->file_pos > pos) {
+				if (k1->file_pos > MAXFILESIZE32_2G) {
+					PUT_PCK_RES1(packet, -1);
+					PUT_PCK_RES2(packet, ERROR_BAD_NUMBER); /* ? */
+					return;
+				}
+				pos = (int)k1->file_pos;
+			}
 		}
 	}
 
 	/* Write one then truncate: that should give the right size in all cases.  */
-	fs_lseek (k->fd, offset, whence);
-	offset = fs_lseek (k->fd, 0, SEEK_CUR);
+	fs_lseek (k->fd, pos, whence);
+	pos = fs_lseek (k->fd, 0, SEEK_CUR);
 	fs_write (k->fd, /* whatever */(uae_u8*)&k1, 1);
-	if (k->file_pos > offset)
-		k->file_pos = offset;
+	if (k->file_pos > pos)
+		k->file_pos = pos;
 	fs_lseek (k->fd, (off_t)k->file_pos, SEEK_SET);
 
 	/* Brian: no bug here; the file _must_ be one byte too large after writing
 	 * The write is supposed to guarantee that the file can't be smaller than
 	 * the requested size, the truncate guarantees that it can't be larger.
 	 * If we were to write one byte earlier we'd clobber file data.  */
-	if (my_truncate (k->aino->nname, offset) == -1) {
-		PUT_PCK_RES1 (packet, DOS_TRUE);
+	if (my_truncate (k->aino->nname, pos) == -1) {
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, dos_errno ());
 		return;
 	}
 
-	PUT_PCK_RES1 (packet, offset);
+	PUT_PCK_RES1 (packet, pos);
 	PUT_PCK_RES2 (packet, 0);
 }
 
@@ -6358,10 +6394,10 @@ static void	action_rename_object(TrapContext *ctx, Unit *unit, dpacket *packet)
 		return;
 	}
 
-	a2 = create_child_aino (unit, a2, bstr_cut(ctx, unit, name2), a1->dir);
+	a2 = create_child_aino (unit, a2, bstr_cut(ctx, unit, name2), a1->dir, &err1);
 	if (a2 == 0) {
 		PUT_PCK_RES1 (packet, DOS_FALSE);
-		PUT_PCK_RES2 (packet, ERROR_DISK_IS_FULL); /* best we can do */
+		PUT_PCK_RES2 (packet, err1);
 		return;
 	}
 
@@ -6751,7 +6787,7 @@ static void action_examine_object64(TrapContext *ctx, Unit *unit, dpacket *packe
 static void action_set_file_size64(TrapContext *ctx, Unit *unit, dpacket *packet)
 {
 	Key *k, *k1;
-	uae_s64 offset = get_quadp(ctx, GET_PCK_ARG2 (packet));
+	uae_s64 pos = get_quadp(ctx, GET_PCK_ARG2 (packet));
 	int mode = (uae_s32)GET_PCK_ARG3 (packet);
 	int whence = SEEK_CUR;
 
@@ -6760,12 +6796,27 @@ static void action_set_file_size64(TrapContext *ctx, Unit *unit, dpacket *packet
 	if (mode < 0)
 		whence = SEEK_SET;
 
-	TRACE((_T("ACTION_SET_FILE_SIZE64(0x%x, %lld, 0x%x)\n"), GET_PCK_ARG1 (packet), offset, mode));
+	TRACE((_T("ACTION_SET_FILE_SIZE64(0x%x, %lld, 0x%x)\n"), GET_PCK_ARG1 (packet), pos, mode));
 
 	k = lookup_key (unit, GET_PCK_ARG1 (packet));
 	if (k == 0) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, ERROR_OBJECT_NOT_AROUND);
+		return;
+	}
+
+	uae_s64 filesize = key_filesize(k);
+	uae_s64 cur = k->file_pos;
+	uae_s64 temppos = 0;
+	if (whence == SEEK_CUR)
+		temppos = cur + pos;
+	if (whence == SEEK_SET)
+		temppos = pos;
+	if (whence == SEEK_END)
+		temppos = filesize + pos;
+	if (temppos < 0) {
+		PUT_PCK_RES1(packet, -1);
+		PUT_PCK_RES2(packet, ERROR_BAD_NUMBER);
 		return;
 	}
 
@@ -6775,27 +6826,27 @@ static void action_set_file_size64(TrapContext *ctx, Unit *unit, dpacket *packet
 	* so far that these pointers do not become invalid.  */
 	for (k1 = unit->keys; k1; k1 = k1->next) {
 		if (k != k1 && k->aino == k1->aino) {
-			if (k1->file_pos > offset)
-				offset = k1->file_pos;
+			if (k1->file_pos > pos)
+				pos = k1->file_pos;
 		}
 	}
 
 	/* Write one then truncate: that should give the right size in all cases.  */
-	fs_lseek (k->fd, offset, whence);
-	offset = key_seek(k, offset, whence);
+	fs_lseek (k->fd, pos, whence);
+	pos = key_seek(k, pos, whence);
 	fs_write (k->fd, /* whatever */(uae_u8*)&k1, 1);
-	if (k->file_pos > offset)
-		k->file_pos = offset;
+	if (k->file_pos > pos)
+		k->file_pos = pos;
 	key_seek(k, k->file_pos, SEEK_SET);
 
-	if (my_truncate (k->aino->nname, offset) == -1) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
+	if (my_truncate (k->aino->nname, pos) == -1) {
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, dos_errno ());
 		return;
 	}
 
 	PUT_PCK_RES1 (packet, DOS_TRUE);
-	set_quadp(ctx, GET_PCK_ARG4(packet), offset);
+	set_quadp(ctx, GET_PCK_ARG4(packet), pos);
 }
 
 static void action_seek64(TrapContext *ctx, Unit *unit, dpacket *packet)
@@ -6807,7 +6858,7 @@ static void action_seek64(TrapContext *ctx, Unit *unit, dpacket *packet)
 	uae_s64 res, cur;
 
 	if (k == 0) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, ERROR_INVALID_LOCK);
 		return;
 	}
@@ -6832,8 +6883,7 @@ static void action_seek64(TrapContext *ctx, Unit *unit, dpacket *packet)
 		if (whence == SEEK_END)
 			temppos = filesize + pos;
 		if (filesize < temppos) {
-			res = -1;
-			PUT_PCK_RES1 (packet, res);
+			PUT_PCK_RES1 (packet, -1);
 			PUT_PCK_RES2 (packet, ERROR_SEEK_ERROR);
 			return;
 		}
@@ -6841,7 +6891,7 @@ static void action_seek64(TrapContext *ctx, Unit *unit, dpacket *packet)
 	res = key_seek(k, pos, whence);
 
 	if (-1 == res) {
-		PUT_PCK_RES1 (packet, DOS_FALSE);
+		PUT_PCK_RES1 (packet, -1);
 		PUT_PCK_RES2 (packet, ERROR_SEEK_ERROR);
 	} else {
 		PUT_PCK_RES1 (packet, TRUE);
