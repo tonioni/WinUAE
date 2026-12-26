@@ -3085,8 +3085,15 @@ static a_inode *lookup_child_aino (Unit *unit, a_inode *base, TCHAR *rel, int *e
 	if (c != 0)
 		return c;
 	c = new_child_aino (unit, base, rel);
-	if (c == 0)
-		*err = ERROR_OBJECT_NOT_AROUND;
+	if (c == 0) {
+		// Only fail with ERROR_INVALID_COMPONENT_NAME if file does not exist.
+		// Existing file with too long name is allowed to be opened.
+		if (l0 > MAX_FILE_NAME_LENGHT) {
+			*err = ERROR_INVALID_COMPONENT_NAME;
+		} else {
+			*err = ERROR_OBJECT_NOT_AROUND;
+		}
+	}
 	return c;
 }
 
@@ -4923,6 +4930,12 @@ static int action_examine_all(TrapContext *ctx, Unit *unit, dpacket *packet)
 			base = aino_from_lock(ctx, unit, lock);
 		if (base == 0)
 			base = &unit->rootnode;
+		if (!base->dir) {
+			doserr = ERROR_OBJECT_WRONG_TYPE;
+			write_log(_T("FILESYS: EXALL called on non-directory\n"));
+			return 0;
+		}
+
 #if EXALL_DEBUG > 0
 		write_log("exall: ID=%d '%s'\n", eak->id, base->nname);
 #endif
@@ -5673,9 +5686,16 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 
 	if (size == 0) {
 
+		// Zero size write to write protected file must not succeed.
+		struct mystat statbuf;
+		if (get_statinfo(unit, k->aino, &statbuf)) {
+			if (!(statbuf.mode & FILEFLAG_WRITE)) {
+				PUT_PCK_RES1(packet, -1);
+				PUT_PCK_RES2(packet, ERROR_DISK_WRITE_PROTECTED);
+				return;
+			}
+		}
 		actual = 0;
-		PUT_PCK_RES1 (packet, 0);
-		PUT_PCK_RES2 (packet, 0);
 
 	} else if (trap_valid_address(ctx, addr, size)) {
 
@@ -5737,10 +5757,13 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 
 	TRACE((_T("=%d\n"), actual));
 	PUT_PCK_RES1 (packet, actual);
-	if (actual != size)
-		PUT_PCK_RES2 (packet, dos_errno ());
-	if ((uae_s32)actual != -1)
+	if (actual != size) {
+		PUT_PCK_RES1(packet, -1);
+		PUT_PCK_RES2(packet, dos_errno());
+	}
+	if ((uae_s32)actual != -1) {
 		k->file_pos += actual;
+	}
 
 	k->notifyactive = 1;
 }
