@@ -4930,6 +4930,12 @@ static int action_examine_all(TrapContext *ctx, Unit *unit, dpacket *packet)
 			base = aino_from_lock(ctx, unit, lock);
 		if (base == 0)
 			base = &unit->rootnode;
+		if (!base->dir) {
+			doserr = ERROR_OBJECT_WRONG_TYPE;
+			write_log(_T("FILESYS: EXALL called on non-directory\n"));
+			return 0;
+		}
+
 #if EXALL_DEBUG > 0
 		write_log("exall: ID=%d '%s'\n", eak->id, base->nname);
 #endif
