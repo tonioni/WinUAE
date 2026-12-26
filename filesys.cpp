@@ -5686,9 +5686,16 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 
 	if (size == 0) {
 
+		// Zero size write to write protected file must not succeed.
+		struct mystat statbuf;
+		if (get_statinfo(unit, k->aino, &statbuf)) {
+			if (!(statbuf.mode & FILEFLAG_WRITE)) {
+				PUT_PCK_RES1(packet, -1);
+				PUT_PCK_RES2(packet, ERROR_DISK_WRITE_PROTECTED);
+				return;
+			}
+		}
 		actual = 0;
-		PUT_PCK_RES1 (packet, 0);
-		PUT_PCK_RES2 (packet, 0);
 
 	} else if (trap_valid_address(ctx, addr, size)) {
 
@@ -5750,10 +5757,13 @@ static void action_write(TrapContext *ctx, Unit *unit, dpacket *packet)
 
 	TRACE((_T("=%d\n"), actual));
 	PUT_PCK_RES1 (packet, actual);
-	if (actual != size)
-		PUT_PCK_RES2 (packet, dos_errno ());
-	if ((uae_s32)actual != -1)
+	if (actual != size) {
+		PUT_PCK_RES1(packet, -1);
+		PUT_PCK_RES2(packet, dos_errno());
+	}
+	if ((uae_s32)actual != -1) {
 		k->file_pos += actual;
+	}
 
 	k->notifyactive = 1;
 }
