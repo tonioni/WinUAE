@@ -3085,8 +3085,15 @@ static a_inode *lookup_child_aino (Unit *unit, a_inode *base, TCHAR *rel, int *e
 	if (c != 0)
 		return c;
 	c = new_child_aino (unit, base, rel);
-	if (c == 0)
-		*err = ERROR_OBJECT_NOT_AROUND;
+	if (c == 0) {
+		// Only fail with ERROR_INVALID_COMPONENT_NAME if file does not exist.
+		// Existing file with too long name is allowed to be opened.
+		if (l0 > MAX_FILE_NAME_LENGHT) {
+			*err = ERROR_INVALID_COMPONENT_NAME;
+		} else {
+			*err = ERROR_OBJECT_NOT_AROUND;
+		}
+	}
 	return c;
 }
 
