@@ -1844,17 +1844,12 @@ void mmu030_page_fault(uaecptr addr, bool read, int flags, uae_u32 fc)
 	} else {
 		// only used by data fault but word sounds nice
 		flags = MMU030_SSW_SIZE_W;
-		if (currprefs.cpu_compatible) {
-			if (!mmu_debugger) {
-				regs.wb2_status = mmu030fixupreg(0);
-				mmu030fixupmod(regs.wb2_status, 0, 0, 0);
-				regs.wb3_status = mmu030fixupreg(1);
-				mmu030fixupmod(regs.wb3_status, 0, 1, 0);
-			}
-			regs.mmu_ssw = MMU030_SSW_FB | MMU030_SSW_RB;
-		} else {
-			regs.mmu_ssw = MMU030_SSW_FB | MMU030_SSW_RB;
-		}
+		// Address registers are left alone. In prefetch mode this is reached
+		// first by a fetch ahead, whose fault fill_icache030() catches and
+		// drops: an adjustment made here would stay in the register. If the
+		// word is needed after all, the instruction restarts from scratch
+		// and the run loop has restored its registers.
+		regs.mmu_ssw = MMU030_SSW_FB | MMU030_SSW_RB;
 	}
 	regs.mmu_ssw |= read ? MMU030_SSW_RW : 0;
 	regs.mmu_ssw |= flags;
