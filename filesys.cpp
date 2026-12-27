@@ -336,6 +336,7 @@ static struct uaedev_mount_info mountinfo;
 #define ACTION_SEEK				1008
 #define ACTION_WRITE_PROTECT	1023
 #define ACTION_IS_FILESYSTEM	1027
+#define ACTION_FORMAT			1020
 #define ACTION_READ				 'R'
 #define ACTION_WRITE			 'W'
 
@@ -345,20 +346,19 @@ static struct uaedev_mount_info mountinfo;
 #define ACTION_LOCK_RECORD		2008
 #define ACTION_FREE_RECORD		2009
 #define ACTION_SAME_LOCK		  40
+#define ACTION_READ_LINK		1024
 #define ACTION_CHANGE_MODE		1028
 #define ACTION_FH_FROM_LOCK		1026
 #define ACTION_COPY_DIR_FH		1030
 #define ACTION_PARENT_FH		1031
 #define ACTION_EXAMINE_ALL		1033
 #define ACTION_EXAMINE_FH		1034
-#define ACTION_EXAMINE_ALL_END	1035
-
-#define ACTION_FORMAT			1020
-#define ACTION_IS_FILESYSTEM	1027
 #define ACTION_ADD_NOTIFY		4097
 #define ACTION_REMOVE_NOTIFY	4098
 
-#define ACTION_READ_LINK		1024
+/* 3.0+ packet types */
+#define ACTION_EXAMINE_ALL_END	1035
+#define ACTION_SET_OWNER		1036
 
 /* OS4 64-bit filesize packets */
 #define ACTION_FILESYSTEM_ATTR         3005
@@ -4359,8 +4359,8 @@ static void get_fileinfo(TrapContext *ctx, Unit *unit, dpacket *packet, uaecptr 
 	put_long_host(buf + 116, fsdb_can ? aino->amigaos_mode : fsdb_mode_supported (aino));
 
 	if (kickstart_version >= 36) {
-		put_word_host(buf + 224, 0); // OwnerUID
-		put_word_host(buf + 226, 0); // OwnerGID
+		put_word_host(buf + 224, aino->uid); // OwnerUID
+		put_word_host(buf + 226, aino->gid); // OwnerGID
 	}
 
 	blocksize = (unit->volflags & MYVOLUMEINFO_CDFS) ? 2048 : 512;
@@ -4706,8 +4706,8 @@ static int exalldo(TrapContext *ctx, uaecptr exalldata, uae_u32 exalldatasize, u
 	}
 	if (type >= 7) {
 		size2 += 4;
-		uid = 0;
-		gid = 0;
+		uid = aino->uid;
+		gid = aino->gid;
 	}
 	if (type >= 8) {
 		size2 += 8;
@@ -5815,6 +5815,35 @@ static void	action_seek(TrapContext *ctx, Unit *unit, dpacket *packet)
 		PUT_PCK_RES1 (packet, cur);
 		k->file_pos = key_seek(k, 0, SEEK_CUR);
 	}
+}
+
+static void action_set_owner(TrapContext *ctx, Unit *unit, dpacket *packet)
+{
+	uaecptr lock = GET_PCK_ARG2(packet) << 2;
+	uaecptr name = GET_PCK_ARG3(packet) << 2;
+	uae_u32 uidgid = GET_PCK_ARG4(packet);
+	a_inode *a;
+	int err;
+
+	a = find_aino(ctx, unit, lock, bstr(ctx, unit, name), &err);
+	if (err != 0) {
+		PUT_PCK_RES1(packet, DOS_FALSE);
+		PUT_PCK_RES2(packet, err);
+		return;
+	}
+
+	a->uid = uidgid >> 16;
+	a->gid = uidgid & 0xffff;
+
+	err = fsdb_set_owner(a);
+	if (err != 0) {
+		PUT_PCK_RES1(packet, DOS_FALSE);
+		PUT_PCK_RES2(packet, err);
+	} else {
+		PUT_PCK_RES1(packet, DOS_TRUE);
+	}
+	gui_flicker_led(UNIT_LED(unit), unit->unit, 2);
+
 }
 
 static void	action_set_protect(TrapContext *ctx, Unit *unit, dpacket *packet)
@@ -7292,11 +7321,14 @@ static int handle_packet(TrapContext *ctx, Unit *unit, dpacket *pck, uae_u32 msg
 	case ACTION_ADD_NOTIFY: action_add_notify (ctx, unit, pck); break;
 	case ACTION_REMOVE_NOTIFY: action_remove_notify (ctx, unit, pck); break;
 	case ACTION_EXAMINE_ALL: noidle = true; ret = action_examine_all(ctx, unit, pck); break;
-	case ACTION_EXAMINE_ALL_END: ret = action_examine_all_end(ctx, unit, pck); break;
 	case ACTION_LOCK_RECORD: ret = action_lock_record (ctx, unit, pck, msg); break;
 	case ACTION_FREE_RECORD: action_free_record (ctx, unit, pck); break;
 	case ACTION_READ_LINK: action_read_link (ctx, unit, pck); break;
 	case ACTION_MAKE_LINK: action_make_link (ctx, unit, pck); break;
+
+		/* 3.0+ packet types */
+	case ACTION_EXAMINE_ALL_END: ret = action_examine_all_end(ctx, unit, pck); break;
+	case ACTION_SET_OWNER: action_set_owner(ctx, unit, pck); break;
 
 		/* OS4 packet types */
 	case ACTION_FILESYSTEM_ATTR: action_filesystem_attr(ctx, unit, pck); break;

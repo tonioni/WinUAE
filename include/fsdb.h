@@ -89,6 +89,8 @@ typedef struct a_inode_struct {
     TCHAR *comment;
     /* AmigaOS protection bits.  */
     int amigaos_mode;
+    /* owner UID and GID */
+    uae_u16 uid, gid;
     /* Unique number for identification.  */
     uae_u32 uniq;
     /* For a directory that is being ExNext()ed, the number of child ainos
@@ -142,6 +144,7 @@ extern int fsdb_name_invalid (a_inode *, const TCHAR *n);
 extern int fsdb_name_invalid_dir (a_inode *, const TCHAR *n);
 extern int fsdb_fill_file_attrs (a_inode *, a_inode *);
 extern int fsdb_set_file_attrs (a_inode *);
+extern int fsdb_set_owner (a_inode *);
 extern int fsdb_mode_representable_p (const a_inode *, int);
 extern int fsdb_mode_supported (const a_inode *);
 extern TCHAR *fsdb_create_unique_nname (a_inode *base, const TCHAR *);

@@ -35,6 +35,8 @@ static TCHAR evilchars[NUM_EVILCHARS] = { '\\', '*', '?', '\"', '<', '>', '|' };
 #define UAEFSDB_BEGINSX _T("__uae___*")
 #define UAEFSDB_LEN 604
 #define UAEFSDB2_LEN 1632
+#define UAEFSDB3_LEN 1636
+#define UAEFSDB_MAX_LEN UAEFSDB3_LEN
 
 /* The on-disk format is as follows:
 * Offset 0, 1 byte, valid
@@ -49,6 +51,16 @@ static TCHAR evilchars[NUM_EVILCHARS] = { '\\', '*', '?', '\"', '<', '>', '|' };
 * Offset  604, 257 * 2 bytes, aname
 * Offset 1118, 257 * 2 bytes, nname
 *        1632
+*
+* 6.1.1+
+*
+* Offset 1632 2 bytes OwnerUID
+* Offset 1634 2 bytes OwnerGID
+*        1636
+*
+* Only written if UID or GID is non-zero
+* Otherwise only 1632 bytes are written.
+* 
 */
 
 void makesafefilename(TCHAR *s, bool evilonly)
@@ -102,10 +114,10 @@ static int read_uaefsdb (const TCHAR *dir, const TCHAR *name, uae_u8 *fsdb)
 		write_log (_T("read_uaefsdb '%s' = %x\n"), p, h);
 	xfree (p);
 	if (h != INVALID_HANDLE_VALUE) {
-		memset (fsdb, 0, UAEFSDB2_LEN);
-		ReadFile (h, fsdb, UAEFSDB2_LEN, &read, NULL);
+		memset (fsdb, 0, UAEFSDB_MAX_LEN);
+		ReadFile (h, fsdb, UAEFSDB3_LEN, &read, NULL);
 		CloseHandle (h);
-		if (read == UAEFSDB_LEN || read == UAEFSDB2_LEN) {
+		if (read == UAEFSDB_LEN || read == UAEFSDB2_LEN || read == UAEFSDB3_LEN) {
 			if (fsdb_debug) {
 				TCHAR *an, *nn, *co;
 				write_log (_T("->ok\n"));
@@ -123,7 +135,7 @@ static int read_uaefsdb (const TCHAR *dir, const TCHAR *name, uae_u8 *fsdb)
 	}
 	if (fsdb_debug)
 		write_log (_T("->fail %d, %d\n"), read, GetLastError ());
-	memset (fsdb, 0, UAEFSDB2_LEN);
+	memset (fsdb, 0, UAEFSDB_MAX_LEN);
 	return 0;
 }
 
@@ -217,9 +229,13 @@ static int write_uaefsdb(const TCHAR *item, uae_u8 *fsdb)
 		}
 	}
 	if (h != INVALID_HANDLE_VALUE) {
-		WriteFile(h, fsdb, UAEFSDB2_LEN, &written, NULL);
+		int len = UAEFSDB2_LEN;
+		if (do_get_mem_long((uae_u32*)(fsdb + 1632))) {
+			len = UAEFSDB3_LEN;
+		}
+		WriteFile(h, fsdb, len, &written, NULL);
 		CloseHandle(h);
-		if (written == UAEFSDB2_LEN) {
+		if (written == len) {
 			if (fsdb_debug)
 				write_log(_T("->ok\n"));
 			ret = 1;
@@ -271,6 +287,8 @@ static void create_uaefsdb (a_inode *aino, uae_u8 *buf, int winmode)
 	do_put_mem_long ((uae_u32 *)(buf + 5 + 2 * 257 + 81), winmode);
 	_tcsncpy ((TCHAR*)(buf + 604), aino->aname, 256);
 	_tcsncpy ((TCHAR*)(buf + 1118), nn, 256);
+	do_put_mem_word((uae_u16 *)(buf + 1632), aino->uid);
+	do_put_mem_word((uae_u16 *)(buf + 1634), aino->gid);
 	aino->has_dbentry = 0;
 }
 
@@ -302,6 +320,8 @@ static a_inode *aino_from_buf (a_inode *base, uae_u8 *buf, int *winmode)
 	aino->comment = *buf != '\0' ? my_strdup_ansi ((char*)buf) : 0;
 	buf += 81;
 	aino->amigaos_mode = mode;
+	aino->uid = do_get_mem_word((uae_u16 *)(buf + 1632));
+	aino->gid = do_get_mem_word((uae_u16 *)(buf + 1634));
 	*winmode = do_get_mem_long ((uae_u32 *)buf);
 	aino->dir = ((*winmode) & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
 	*winmode &= FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN;
@@ -442,7 +462,7 @@ int fsdb_exists (const TCHAR *nname)
 int fsdb_fill_file_attrs (a_inode *base, a_inode *aino)
 {
 	int mode, winmode, oldamode;
-	uae_u8 fsdb[UAEFSDB2_LEN];
+	uae_u8 fsdb[UAEFSDB3_LEN];
 	int reset = 0;
 
 	if((mode = GetFileAttributesSafe (aino->nname)) == INVALID_FILE_ATTRIBUTES) {
@@ -489,6 +509,8 @@ int fsdb_fill_file_attrs (a_inode *base, a_inode *aino)
 		aino->comment = NULL;
 		if (fsdb[5 + 2 * 257])
 			aino->comment = my_strdup_ansi ((char*)fsdb + 5 + 2 * 257);
+		aino->uid = do_get_mem_word((uae_u16 *)(fsdb + 1632));
+		aino->gid = do_get_mem_word((uae_u16 *)(fsdb + 1634));
 		xfree (aino_from_buf (base, fsdb, &winmode));
 		if (winmode == mode) /* no Windows-side editing? */
 			return 1;
@@ -534,7 +556,7 @@ static int needs_fsdb (a_inode *aino)
 int fsdb_set_file_attrs (a_inode *aino)
 {
 	uae_u32 tmpmask;
-	uae_u8 fsdb[UAEFSDB2_LEN];
+	uae_u8 fsdb[UAEFSDB_MAX_LEN];
 	uae_u32 mode;
 
 	if (aino->vfso)
@@ -565,6 +587,31 @@ int fsdb_set_file_attrs (a_inode *aino)
 			write_uaefsdb (aino->nname, fsdb);
 		} else {
 			delete_uaefsdb (aino->nname);
+		}
+	}
+	return 0;
+}
+
+int fsdb_set_owner(a_inode *aino)
+{
+	uae_u8 fsdb[UAEFSDB_MAX_LEN];
+	uae_u32 mode;
+
+	if (aino->vfso)
+		return 1;
+
+	mode = GetFileAttributesSafe(aino->nname);
+	if (mode == INVALID_FILE_ATTRIBUTES)
+		return ERROR_OBJECT_NOT_AROUND;
+	mode &= FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_HIDDEN;
+
+	aino->dirty = 1;
+	if (aino->volflags & MYVOLUMEINFO_STREAMS) {
+		if (needs_fsdb(aino)) {
+			create_uaefsdb(aino, fsdb, mode);
+			write_uaefsdb(aino->nname, fsdb);
+		} else {
+			delete_uaefsdb(aino->nname);
 		}
 	}
 	return 0;
@@ -603,6 +650,8 @@ int fsdb_mode_representable_p (const a_inode *aino, int amigaos_mode)
 
 	if (aino->vfso)
 		return 1;
+	if (aino->gid || aino->uid)
+		return 0;
 	if (mask & A_FIBF_SCRIPT) /* script */
 		return 0;
 	if ((mask & 15) == 15) /* xxxxRWED == OK */
@@ -700,7 +749,7 @@ TCHAR *fsdb_search_dir(const TCHAR *dirname, TCHAR *rel, TCHAR **relalt)
 
 static a_inode *custom_fsdb_lookup_aino (a_inode *base, const TCHAR *aname, int offset, int dontcreate)
 {
-	uae_u8 fsdb[UAEFSDB2_LEN];
+	uae_u8 fsdb[UAEFSDB_MAX_LEN];
 	TCHAR *tmp1;
 	HANDLE h;
 	WIN32_FIND_DATA fd;

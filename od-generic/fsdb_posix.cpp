@@ -363,6 +363,11 @@ int fsdb_set_file_attrs(a_inode *aino)
     aino->dirty = 1;
     return err;
 }
+// TODO
+int fsdb_set_owner(a_inode *aino)
+{
+    return ERROR_NOT_IMPLEMENTED;
+}
 int fsdb_mode_representable_p(const a_inode *, int)
 {
     return currprefs.filesys_custom_uaefsdb ? 1 : 0;
