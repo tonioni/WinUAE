@@ -219,9 +219,9 @@ static bool scan_rom_pass(void *user)
 
 static void restart_rom_scan(void *user)
 {
-	struct romscan_paths_data *data = (struct romscan_paths_data*)user;
+	// Keep the keyring: the pass that just ended found the key, and load_keyring()
+	// would free it and look only in path_rom.path[0].
 	romlist_clear();
-	load_keyring(data->prefs, NULL);
 }
 
 void unix_romscan_mark_dirty(void)
