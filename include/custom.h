@@ -76,23 +76,19 @@ extern uae_u32 hsync_counter, vsync_counter;
 
 extern uae_u16 dmacon;
 extern uae_u16 intena, intreq, intreqr;
+extern uae_u16 adkcon;
+extern bool copper_access;
 
 extern int vpos, linear_vpos_start;
 extern int linear_vpos_vb_start, linear_vpos_vb_end;
 extern uae_u8 agnus_hpos;
 extern bool lof_store, lof_display;
-
 extern int n_frames;
 
 STATIC_INLINE int dmaen(unsigned int dmamask)
 {
 	return (dmamask & dmacon) && (dmacon & 0x200);
 }
-
-extern uae_u16 adkcon;
-
-extern unsigned int joy0dir, joy1dir;
-extern int joy0button, joy1button;
 
 extern void INTREQ(uae_u16);
 extern bool INTREQ_0(uae_u16);

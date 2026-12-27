@@ -128,6 +128,7 @@ static int dskdmaen, dsklength, dsklength2, dsklen, dsklen2;
 static uae_u16 dskbytr_val, dskbytr_val_prev;
 static bool dskbytr_delay;
 static uae_u32 dskpt, dskpt_start, dskpt_old;
+static bool dskpt_old_copper_access;
 static evt_t dskpt_cycle;
 static bool fifo_filled;
 static uae_u16 fifo[3];
@@ -5237,7 +5238,7 @@ uae_u16 disk_dmal(void)
 uaecptr *disk_getpt(bool dmacheck)
 {
 	uaecptr pt = dskpt;
-	if (dmacheck && currprefs.cpu_model < 68020 && currprefs.cpu_compatible) {
+	if (dmacheck && (dskpt_old_copper_access || (currprefs.cpu_model < 68020 && currprefs.cpu_compatible))) {
 		// if DSKPT was updated in previous cycle before DMA transfer, it gets ignored.
 		if (dskpt_cycle + 1 == get_cck_cycles()) {
 			dskpt = dskpt_old;
@@ -5250,6 +5251,7 @@ uaecptr *disk_getpt(bool dmacheck)
 void DSKPTH(uae_u16 v)
 {
 	dskpt_old = dskpt;
+	dskpt_old_copper_access = copper_access;
 	dskpt_cycle = get_cck_cycles();
 	dskpt = (dskpt & 0x0000ffff) | ((uae_u32) v << 16);
 }
@@ -5257,6 +5259,7 @@ void DSKPTH(uae_u16 v)
 void DSKPTL(uae_u16 v)
 {
 	dskpt_old = dskpt;
+	dskpt_old_copper_access = copper_access;
 	dskpt_cycle = get_cck_cycles();
 	dskpt = (dskpt & 0xffff0000) | (v & 0x0000fffe);
 }
