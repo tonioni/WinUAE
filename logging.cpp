@@ -33,7 +33,8 @@ TCHAR *write_log_get_ts(void)
 	if (log_nodatestamps) {
 		return NULL;
 	}
-	if (!vsync_counter) {
+	int hpos = current_hpos_safe();
+	if (vsync_counter == 0 && hpos == 0) {
 		return NULL;
 	}
 	_ftime(&tb);
@@ -51,7 +52,7 @@ TCHAR *write_log_get_ts(void)
 	_stprintf(p, _T("%03d"), tb.millitm);
 	p += _tcslen(p);
 	if (vsync_counter != 0xffffffff) {
-		_stprintf(p, _T(" [%d %03d%s%03d/%03d]"), vsync_counter, current_hpos_safe(), lof_store ? _T("-") : _T("="), vpos, linear_vpos_start);
+		_stprintf(p, _T(" [%d %03d%s%03d/%03d]"), vsync_counter, hpos, lof_store ? _T("-") : _T("="), vpos, linear_vpos_start);
 	}
 	_tcscat(p, _T(": "));
 	return out;
