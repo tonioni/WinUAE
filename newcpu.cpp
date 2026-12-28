@@ -6729,6 +6729,7 @@ static void m68k_run_2_000(void)
 				cpu_cycles = (*cpufunctbl[r->opcode])(r->opcode) & 0xffff;
 				cpu_cycles = adjust_cycles (cpu_cycles);
 				do_cycles(cpu_cycles);
+				r->instruction_cnt++;
 
 				if (r->spcflags) {
 					if (do_specialties (cpu_cycles))
@@ -6775,6 +6776,7 @@ static void m68k_run_2_020(void)
 				cpu_cycles = (*cpufunctbl[r->opcode])(r->opcode) >> 16;
 				cpu_cycles = adjust_cycles(cpu_cycles);
 				do_cycles(cpu_cycles);
+				r->instruction_cnt++;
 
 				if (r->spcflags) {
 					if (do_specialties(cpu_cycles))
