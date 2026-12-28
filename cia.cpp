@@ -2679,11 +2679,17 @@ static uae_u32 REGPARAM2 cia_bget(uaecptr addr)
 	}
 #endif
 
-	if (isgarynocia(addr))
-		return dummy_get(addr, 1, false, 0);
+	if (isgarynocia(addr)) {
+		v = dummy_get(addr, 1, false, 0);
+		x_do_cycles_post(4 * cpucycleunit, v);
+		return v;
+	}
 
-	if (!isgaylenocia (addr))
-		return dummy_get(addr, 1, false, 0);
+	if (!isgaylenocia (addr)) {
+		v = dummy_get(addr, 1, false, 0);
+		x_do_cycles_post(4 * cpucycleunit, v);
+		return v;
+	}
 
 #ifdef DEBUGGER
 	if (memwatch_access_validator) {
@@ -2698,6 +2704,9 @@ static uae_u32 REGPARAM2 cia_bget(uaecptr addr)
 			cia_wait_pre(1 | 2, r);
 			v = (addr & 1) ? ReadCIAA(r, &flags) : ReadCIAB(r, &flags);
 			cia_wait_post(1 | 2, addr, v, false);
+		} else {
+			v = dummy_get(addr, 1, false, 0);
+			x_do_cycles_post(4 * cpucycleunit, v);
 		}
 		break;
 	case 1:
@@ -2718,11 +2727,13 @@ static uae_u32 REGPARAM2 cia_bget(uaecptr addr)
 		cia_wait_post(1, addr, v, false);
 		break;
 	case 3:
-		if (currprefs.cpu_model == 68000 && currprefs.cpu_compatible) {
-			cia_wait_pre(0, r);
+		cia_wait_pre(0, r);
+		if (currprefs.cpu_model <= 68010 && currprefs.cpu_compatible) {
 			v = (addr & 1) ? regs.irc : regs.irc >> 8;
-			cia_wait_post(0, addr, v, false);
+		} else {
+			v = dummy_get(addr, 1, false, 0);
 		}
+		cia_wait_post(0, addr, v, false);
 		if (warned > 0 || currprefs.illegal_mem) {
 			write_log(_T("cia_bget: unknown CIA address %08X=%02X PC=%08X\n"), addr, v & 0xff, M68K_GETPC);
 			warned--;
@@ -2752,11 +2763,17 @@ static uae_u32 REGPARAM2 cia_wget(uaecptr addr)
 	}
 #endif
 
-	if (isgarynocia(addr))
-		return dummy_get(addr, 2, false, 0);
+	if (isgarynocia(addr)) {
+		v = dummy_get(addr, 2, false, 0);
+		x_do_cycles_post(4 * cpucycleunit, v);
+		return v;
+	}
 
-	if (!isgaylenocia (addr))
-		return dummy_get_safe(addr, 2, false, 0);
+	if (!isgaylenocia (addr)) {
+		v = dummy_get(addr, 2, false, 0);
+		x_do_cycles_post(4 * cpucycleunit, v);
+		return v;
+	}
 
 #ifdef DEBUGGER
 	if (memwatch_access_validator) {
@@ -2767,12 +2784,14 @@ static uae_u32 REGPARAM2 cia_wget(uaecptr addr)
 	switch (cia_chipselect(addr))
 	{
 	case 0:
-		if (!issinglecia())
-		{
+		if (!issinglecia()) {
 			cia_wait_pre(1 | 2, r);
 			v = ReadCIAB(r, &flags) << 8;
 			v |= ReadCIAA(r, &flags);
 			cia_wait_post(1 | 2, addr, v, false);
+		} else {
+			v = dummy_get(addr, 2, false, 0);
+			x_do_cycles_post(4 * cpucycleunit, v);
 		}
 		break;
 	case 1:
@@ -2788,11 +2807,13 @@ static uae_u32 REGPARAM2 cia_wget(uaecptr addr)
 		cia_wait_post(1, addr, v, false);
 		break;
 	case 3:
-		if (currprefs.cpu_model == 68000 && currprefs.cpu_compatible) {
-			cia_wait_pre(0, r);
+		cia_wait_pre(0, r);
+		if (currprefs.cpu_model <= 68010 && currprefs.cpu_compatible) {
 			v = regs.irc;
-			cia_wait_post(0, addr, v, false);
+		} else {
+			v = dummy_get(addr, 2, false, 0);
 		}
+		cia_wait_post(0, addr, v, false);
 		if (warned > 0 || currprefs.illegal_mem) {
 			write_log(_T("cia_wget: unknown CIA address %08X=%04X PC=%08X\n"), addr, v & 0xffff, M68K_GETPC);
 			warned--;
@@ -2848,24 +2869,29 @@ static void REGPARAM2 cia_bput(uaecptr addr, uae_u32 value)
 {
 	int r = (addr & 0xf00) >> 8;
 
-	if (cia_debug(addr, value, sz_byte))
+	if (cia_debug(addr, value, sz_byte)) {
 		return;
+	}
 
 #ifdef WITH_X86
 	{
 		uae_u32 av = value;
-		if (atonce_cia_access(addr, &av, 1, 1))
+		if (atonce_cia_access(addr, &av, 1, 1)) {
 			return;
+		}
 	}
 #endif
 
 	if (isgarynocia(addr)) {
 		dummy_put(addr, 1, false);
+		x_do_cycles_post(4 * cpucycleunit, value);
 		return;
 	}
 
-	if (!isgaylenocia(addr))
+	if (!isgaylenocia(addr)) {
+		x_do_cycles_post(4 * cpucycleunit, value);
 		return;
+	}
 
 #ifdef DEBUGGER
 	if (memwatch_access_validator) {
@@ -2874,14 +2900,15 @@ static void REGPARAM2 cia_bput(uaecptr addr, uae_u32 value)
 #endif
 
 	int cs = cia_chipselect(addr);
-
 	if (!issinglecia() || (cs & 3) != 0) {
 		uae_u32 flags = 0;
 		cia_wait_pre(((cs & 2) == 0 ? 1 : 0) | ((cs & 1) == 0 ? 2 : 0), r);
-		if ((cs & 2) == 0)
+		if ((cs & 2) == 0) {
 			WriteCIAB(r, value, &flags);
-		if ((cs & 1) == 0)
+		}
+		if ((cs & 1) == 0) {
 			WriteCIAA(r, value, &flags);
+		}
 		cia_wait_post(((cs & 2) == 0 ? 1 : 0) | ((cs & 1) == 0 ? 2 : 0), addr, value, true);
 		if (((cs & 3) == 3) && (warned > 0 || currprefs.illegal_mem)) {
 			write_log(_T("cia_bput: unknown CIA address %08X=%02X PC=%08X\n"), addr, value & 0xff, M68K_GETPC);
@@ -2892,6 +2919,8 @@ static void REGPARAM2 cia_bput(uaecptr addr, uae_u32 value)
 			action_replay_cia_access((flags & 2) != 0);
 		}
 #endif
+	} else {
+		x_do_cycles_post(4 * cpucycleunit, value);
 	}
 }
 
@@ -2899,24 +2928,29 @@ static void REGPARAM2 cia_wput(uaecptr addr, uae_u32 v)
 {
 	int r = (addr & 0xf00) >> 8;
 
-	if (cia_debug(addr, v, sz_word))
+	if (cia_debug(addr, v, sz_word)) {
 		return;
+	}
 
 #ifdef WITH_X86
 	{
 		uae_u32 av = v;
-		if (atonce_cia_access(addr, &av, 2, 1))
+		if (atonce_cia_access(addr, &av, 2, 1)) {
 			return;
+		}
 	}
 #endif
 
 	if (isgarynocia(addr)) {
 		dummy_put(addr, 2, false);
+		x_do_cycles_post(4 * cpucycleunit, v);
 		return;
 	}
 
-	if (!isgaylenocia(addr))
+	if (!isgaylenocia(addr)) {
+		x_do_cycles_post(4 * cpucycleunit, v);
 		return;
+	}
 
 #ifdef DEBUGGER
 	if (memwatch_access_validator) {
@@ -2924,18 +2958,20 @@ static void REGPARAM2 cia_wput(uaecptr addr, uae_u32 v)
 	}
 #endif
 
-	if (addr & 1)
+	if (addr & 1) {
 		v = (v << 8) | (v >> 8);
+	}
 
 	int cs = cia_chipselect(addr);
-
 	if (!issinglecia() || (cs & 3) != 0) {
 		uae_u32 flags = 0;
 		cia_wait_pre(((cs & 2) == 0 ? 1 : 0) | ((cs & 1) == 0 ? 2 : 0), r);
-		if ((cs & 2) == 0)
+		if ((cs & 2) == 0) {
 			WriteCIAB(r, v >> 8, &flags);
-		if ((cs & 1) == 0)
+		}
+		if ((cs & 1) == 0) {
 			WriteCIAA(r, v & 0xff, &flags);
+		}
 		cia_wait_post(((cs & 2) == 0 ? 1 : 0) | ((cs & 1) == 0 ? 2 : 0), addr, v, true);
 		if (((cs & 3) == 3) && (warned > 0 || currprefs.illegal_mem)) {
 			write_log(_T("cia_wput: unknown CIA address %08X=%04X %08X\n"), addr, v & 0xffff, M68K_GETPC);
@@ -2946,6 +2982,8 @@ static void REGPARAM2 cia_wput(uaecptr addr, uae_u32 v)
 			action_replay_cia_access((flags & 2) != 0);
 		}
 #endif
+	} else {
+		x_do_cycles_post(4 * cpucycleunit, v);
 	}
 }
 
