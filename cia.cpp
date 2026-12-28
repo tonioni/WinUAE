@@ -2663,6 +2663,17 @@ static int cia_chipselect(uaecptr addr)
 	return cs;
 }
 
+static void delay_cpu(uae_u32 v)
+{
+	if (currprefs.cpu_compatible) {
+		if (currprefs.cpu_model <= 68010) {
+			x_do_cycles_post(4 * cpucycleunit, v);
+		} else if (currprefs.cpu_model <= 68030) {
+			x_do_cycles_post(1 * cpucycleunit, v);
+		}
+	}
+}
+
 static uae_u32 REGPARAM2 cia_bget(uaecptr addr)
 {
 	int r = (addr & 0xf00) >> 8;
@@ -2681,13 +2692,13 @@ static uae_u32 REGPARAM2 cia_bget(uaecptr addr)
 
 	if (isgarynocia(addr)) {
 		v = dummy_get(addr, 1, false, 0);
-		x_do_cycles_post(4 * cpucycleunit, v);
+		delay_cpu(v);
 		return v;
 	}
 
 	if (!isgaylenocia (addr)) {
 		v = dummy_get(addr, 1, false, 0);
-		x_do_cycles_post(4 * cpucycleunit, v);
+		delay_cpu(v);
 		return v;
 	}
 
@@ -2706,7 +2717,7 @@ static uae_u32 REGPARAM2 cia_bget(uaecptr addr)
 			cia_wait_post(1 | 2, addr, v, false);
 		} else {
 			v = dummy_get(addr, 1, false, 0);
-			x_do_cycles_post(4 * cpucycleunit, v);
+			delay_cpu(v);
 		}
 		break;
 	case 1:
@@ -2765,13 +2776,13 @@ static uae_u32 REGPARAM2 cia_wget(uaecptr addr)
 
 	if (isgarynocia(addr)) {
 		v = dummy_get(addr, 2, false, 0);
-		x_do_cycles_post(4 * cpucycleunit, v);
+		delay_cpu(v);
 		return v;
 	}
 
 	if (!isgaylenocia (addr)) {
 		v = dummy_get(addr, 2, false, 0);
-		x_do_cycles_post(4 * cpucycleunit, v);
+		delay_cpu(v);
 		return v;
 	}
 
@@ -2791,7 +2802,7 @@ static uae_u32 REGPARAM2 cia_wget(uaecptr addr)
 			cia_wait_post(1 | 2, addr, v, false);
 		} else {
 			v = dummy_get(addr, 2, false, 0);
-			x_do_cycles_post(4 * cpucycleunit, v);
+			delay_cpu(v);
 		}
 		break;
 	case 1:
@@ -2884,12 +2895,12 @@ static void REGPARAM2 cia_bput(uaecptr addr, uae_u32 value)
 
 	if (isgarynocia(addr)) {
 		dummy_put(addr, 1, false);
-		x_do_cycles_post(4 * cpucycleunit, value);
+		delay_cpu(value);
 		return;
 	}
 
 	if (!isgaylenocia(addr)) {
-		x_do_cycles_post(4 * cpucycleunit, value);
+		delay_cpu(value);
 		return;
 	}
 
@@ -2920,7 +2931,7 @@ static void REGPARAM2 cia_bput(uaecptr addr, uae_u32 value)
 		}
 #endif
 	} else {
-		x_do_cycles_post(4 * cpucycleunit, value);
+		delay_cpu(value);
 	}
 }
 
@@ -2943,12 +2954,12 @@ static void REGPARAM2 cia_wput(uaecptr addr, uae_u32 v)
 
 	if (isgarynocia(addr)) {
 		dummy_put(addr, 2, false);
-		x_do_cycles_post(4 * cpucycleunit, v);
+		delay_cpu(v);
 		return;
 	}
 
 	if (!isgaylenocia(addr)) {
-		x_do_cycles_post(4 * cpucycleunit, v);
+		delay_cpu(v);
 		return;
 	}
 
@@ -2983,7 +2994,7 @@ static void REGPARAM2 cia_wput(uaecptr addr, uae_u32 v)
 		}
 #endif
 	} else {
-		x_do_cycles_post(4 * cpucycleunit, v);
+		delay_cpu(v);
 	}
 }
 
