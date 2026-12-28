@@ -153,7 +153,7 @@ struct CIA
 	uae_u32 tlatch;
 	uae_u8 todon;
 	int tod_event_state;
-	int tod_offset;
+	evt_t tod_cck;
 	uae_u8 icr1, icr2;
 	bool icr_change;
 	uae_u8 imask;
@@ -1149,8 +1149,8 @@ static void CIA_tod_event_check(int num)
 {
 	struct CIA *c = &cia[num];
 	if (c->tod_event_state == 1) {
-		int hpos = current_hpos();
-		if (hpos >= c->tod_offset) {
+		evt_t cck = get_cck_cycles();
+		if (cck >= c->tod_cck) {
 			// irq: the alarm or TOD may have been written after
 			// CIA_tod_handler() predicted no alarm on this tick.
 			CIA_tod_inc(true, num);
@@ -1165,39 +1165,44 @@ static void CIA_tod_check(int num)
 	struct CIA *c = &cia[num];
 
 	CIA_tod_event_check(num);
-	if (!c->todon || c->tod_event_state != 1 || c->tod_offset < 0)
+	if (!c->todon || (c->tod_event_state != 1 && c->tod_event_state != 2) || c->tod_cck < 0) {
 		return;
-	int hpos = current_hpos();
-	hpos -= c->tod_offset;
-	if (hpos >= 0 || !acc_mode()) {
+	}
+	if (c->tod_event_state == 2) {
+		event2_newevent_x_remove(event_CIA_tod_inc_event);
+	}
+	evt_t cck = get_cck_cycles();
+	if (cck >= c->tod_cck || !acc_mode()) {
 		// Program should see the changed TOD
 		CIA_tod_inc(true, num);
 		return;
 	}
 	// Not yet, add event to guarantee exact TOD inc position
 	c->tod_event_state = 2; // event active
-	event2_newevent_xx(-1, -hpos * CYCLE_UNIT, num, event_CIA_tod_inc_event);
+	int ccks = (int)(c->tod_cck - cck);
+	event2_newevent_xx(-1, ccks * CYCLE_UNIT, num, event_CIA_tod_inc_event);
 }
 
 static void CIA_tod_handler(int hoffset, int num, bool delayedevent)
 {
 	struct CIA *c = &cia[num];
 	c->tod_event_state = 0;
-	c->tod_offset = tod_inc_delay(hoffset);
-	if (c->tod_offset >= maxhpos) {
+	hoffset = tod_inc_delay(hoffset);
+	if (hoffset >= maxhpos) {
 		if (!delayedevent) {
 			return;
 		}
 		// crossed scanline, increase in next line
-		c->tod_offset -= maxhpos;
+		c->tod_cck = get_cck_cycles() + (hoffset - maxhpos);
 		c->tod_event_state = 4;
 		return;
 	}
+	c->tod_cck = get_cck_cycles() + hoffset;
 	c->tod_event_state = 1; // TOD inc needed
 	if (checkalarm((c->tod + 1) & 0xffffff, c->alarm, true)) {
 		// causes interrupt on this line, add event
 		c->tod_event_state = 2; // event active
-		event2_newevent_xx(-1, c->tod_offset * CYCLE_UNIT, num, event_CIA_tod_inc_event);
+		event2_newevent_xx(-1, hoffset * CYCLE_UNIT, num, event_CIA_tod_inc_event);
 	}
 }
 
@@ -1323,7 +1328,7 @@ static void cia_delayed_tod(int num)
 		CIA_tod_inc(true, num);
 	}
 	c->tod_event_state = 0;
-	c->tod_offset = -1;
+	c->tod_cck = -1;
 }
 
 void CIA_hsync_posthandler(bool ciahsync, bool dotod)
@@ -1908,12 +1913,16 @@ static uae_u8 ReadCIAA(uae_u32 addr, uae_u32 *flags)
 	struct CIA *c = &cia[0];
 	uae_u32 tmp;
 	int reg = addr & 15;
+	uae_u8 ret = 0;
 
 	compute_passed_time();
 
 #if CIAA_DEBUG_R > 0
-	if (CIAA_DEBUG_R > 1 || (munge24 (M68K_GETPC) & 0xFFF80000) != 0xF80000)
+	int debugret = 0;
+	if (CIAA_DEBUG_R > 1 || (munge24 (M68K_GETPC) & 0xFFF80000) != 0xF80000) {
 		write_log(_T("R_CIAA: bfe%x01 %08X\n"), reg, M68K_GETPC);
+		debugret = 1;
+	}
 #endif
 
 	switch (reg) {
@@ -1948,7 +1957,8 @@ static uae_u8 ReadCIAA(uae_u32 addr, uae_u32 *flags)
 				inprec_playdebug_cia(v, 0, m68k_getpc ());
 		}
 
-		return v;
+		ret = v;
+		break;
 	}
 	case 1:
 		tmp = (c->prb & c->drb) | (c->drb ^ 0xff);
@@ -1990,19 +2000,22 @@ static uae_u8 ReadCIAA(uae_u32 addr, uae_u32 *flags)
 			tmp |= c->prb & c->drb;
 		}
 
-		return tmp;
+		ret = tmp;
+		break;
 	case 2:
 #if DONGLE_DEBUG > 0
 		if (notinrom())
 			write_log(_T("BFE201 R %02X %s\n"), c->dra, debuginfo(0));
 #endif
-		return c->dra;
+		ret = c->dra;
+		break;
 	case 3:
 #if DONGLE_DEBUG > 0
 		if (notinrom())
 			write_log(_T("BFE301 R %02X %s\n"), c->drb, debuginfo(0));
 #endif
-		return c->drb;
+		ret = c->drb;
+		break;
 	case 4:
 	case 5:
 	case 6:
@@ -2015,9 +2028,17 @@ static uae_u8 ReadCIAA(uae_u32 addr, uae_u32 *flags)
 	case 13:
 	case 14:
 	case 15:
-		return ReadCIAReg(0, reg);
+		ret = ReadCIAReg(0, reg);
+		break;
 	}
-	return 0;
+
+#if CIAA_DEBUG_R > 0
+	if (debugret) {
+		write_log(_T("-> %02X\n"), ret);
+	}
+#endif
+
+	return ret;
 }
 
 static uae_u8 ReadCIAB(uae_u32 addr, uae_u32 *flags)
@@ -2025,11 +2046,15 @@ static uae_u8 ReadCIAB(uae_u32 addr, uae_u32 *flags)
 	struct CIA *c = &cia[1];
 	uae_u32 tmp;
 	int reg = addr & 15;
+	uae_u8 ret = 0;
 
 #if CIAB_DEBUG_R > 0
+	int debugret = 0;
 	if (CIAB_DEBUG_R > 1 || (munge24 (M68K_GETPC) & 0xFFF80000) != 0xF80000) {
-		if ((addr >= 8 && addr <= 10) || CIAB_DEBUG_R > 1)
+		if ((addr >= 8 && addr <= 10) || CIAB_DEBUG_R > 1) {
 			write_log(_T("R_CIAB: bfd%x00 %08X\n"), reg, M68K_GETPC);
+			debugret = 1;
+		}
 	}
 #endif
 
@@ -2077,7 +2102,8 @@ static uae_u8 ReadCIAB(uae_u32 addr, uae_u32 *flags)
 			tmp |= c->pra & c->dra;
 		}
 
-		return tmp;
+		ret = tmp;
+		break;
 	case 1:
 #if DONGLE_DEBUG > 0
 		if (notinrom())
@@ -2092,11 +2118,14 @@ static uae_u8 ReadCIAB(uae_u32 addr, uae_u32 *flags)
 			tmp |= c->prb & c->drb;
 		}
 
-		return tmp;
+		ret = tmp;
+		break;
 	case 2:
-		return c->dra;
+		ret = c->dra;
+		break;
 	case 3:
-		return c->drb;
+		ret = c->drb;
+		break;
 	case 4:
 	case 5:
 	case 6:
@@ -2109,9 +2138,17 @@ static uae_u8 ReadCIAB(uae_u32 addr, uae_u32 *flags)
 	case 13:
 	case 14:
 	case 15:
-		return ReadCIAReg(1, reg);
+		ret = ReadCIAReg(1, reg);
+		break;
 	}
-	return 0;
+
+#if CIAB_DEBUG_R > 0
+	if (debugret) {
+		write_log(_T("-> %02X\n"), ret);
+	}
+#endif
+
+	return ret;
 }
 
 static void WriteCIAA(uae_u16 addr, uae_u8 val, uae_u32 *flags)
@@ -2475,7 +2512,6 @@ static int cia_cycles(int delay, int phase, int val, int post)
 #ifdef DEBUGGER
 	if (currprefs.cpu_memory_cycle_exact && debug_dma) {
 		while (delay > 0) {
-			int hpos = current_hpos();
 			record_cia_access(0xfffff, 0, 0, 0, phase + 1);
 			phase += 2;
 			if (post) {
@@ -2544,7 +2580,6 @@ static void cia_wait_post(int cianummask, uaecptr addr, uae_u32 value, bool rw)
 #ifdef DEBUGGER
 	if (currprefs.cpu_memory_cycle_exact && debug_dma) {
 		int r = (addr & 0xf00) >> 8;
-		int hpos = current_hpos();
 		record_cia_access(r, cianummask, value, rw, -1);
 	}
 #endif
