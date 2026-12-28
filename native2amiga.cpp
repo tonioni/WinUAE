@@ -112,14 +112,22 @@ void uae_Signal_with_Func(uaecptr task, uae_u32 mask, UAE_PROCESSED state)
 	uae_nativesem_post();
 }
 
-
-void uae_NotificationHack (uaecptr port, uaecptr nr)
+void uae_NotificationSend(uaecptr port, uaecptr nr)
 {
 	uae_nativesem_wait();
 	write_comm_pipe_int (&native2amiga_pending, 4, 0);
 	write_comm_pipe_int (&native2amiga_pending, port, 0);
 	write_comm_pipe_int (&native2amiga_pending, nr, 1);
 	do_uae_int_requested ();
+	uae_nativesem_post();
+}
+
+void uae_NotificationRemove(uaecptr nr)
+{
+	uae_nativesem_wait();
+	write_comm_pipe_int(&native2amiga_pending, 8, 0);
+	write_comm_pipe_int(&native2amiga_pending, nr, 1);
+	do_uae_int_requested();
 	uae_nativesem_post();
 }
 
@@ -146,6 +154,15 @@ void uae_ClockSync(void)
 {
 	uae_nativesem_wait();
 	write_comm_pipe_int(&native2amiga_pending, 7, 0);
+	write_comm_pipe_int(&native2amiga_pending, 0, 1);
+	do_uae_int_requested();
+	uae_nativesem_post();
+}
+
+void uae_HostNotificationRequest(void)
+{
+	uae_nativesem_wait();
+	write_comm_pipe_int(&native2amiga_pending, 9, 0);
 	write_comm_pipe_int(&native2amiga_pending, 0, 1);
 	do_uae_int_requested();
 	uae_nativesem_post();
