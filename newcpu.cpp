@@ -6256,14 +6256,17 @@ static void m68k_run_3ce (void)
 	struct regstruct *r = &regs;
 	bool exit = false;
 	TRY_VOLATILE int extracycles = 0;
-	const bool cpu060 = currprefs.cpu_model == 68060;
-	// Estimate one processor clock per uncharged instruction. The actual
-	// 68060 pipeline, instruction pairing and memory timing remain approximate.
-	int cache_cycles = cpu060 ? 4 * cpucycleunit : CYCLE_UNIT;
+	// Keep the legacy 68040 fallback when no clock has been selected.
+	const bool clocked_cache = currprefs.cpu_model == 68060 ||
+		currprefs.cpu_clock_multiplier >= 256 ||
+		(!currprefs.cpu_clock_multiplier && currprefs.cpu_frequency > 0);
+	// Estimate one processor clock per uncharged instruction. Pipeline,
+	// instruction pairing and memory timing remain approximate.
+	int cache_cycles = clocked_cache ? 4 * cpucycleunit : CYCLE_UNIT;
 	uae_u32 cache_cycle_denominator = 1;
 	uae_u32 cache_cycle_remainder = 0;
 	TRY_VOLATILE uae_u32 cache_cycle_fraction = 0;
-	if (cpu060) {
+	if (clocked_cache) {
 		// Retain fractional units for the cache-only approximation. The GUI's
 		// multiplier is relative to the chipset clock; cpucycleunit includes
 		// an additional 040/060 approximation in multiplier mode.
@@ -6308,8 +6311,8 @@ static void m68k_run_3ce (void)
 				}
 
 				// A charge smaller than a chipset cycle may still be pending.
-				// Only apply the 68060 cache-only estimate if no time was charged.
-				extracycles += (c == get_cycles() && (!cpu060 || pending == ce020_cycle_remainder));
+				// Avoid charging an instruction twice when using the CPU clock.
+				extracycles += (c == get_cycles() && (!clocked_cache || pending == ce020_cycle_remainder));
 				if (extracycles == 4) {
 					extracycles = 0;
 					cache_cycle_fraction += cache_cycle_remainder;

@@ -1,7 +1,12 @@
-/* Guest timing probe for the non-MMU 68060 interpreter's cache-only estimate.
+/* Guest timing probe for the non-MMU 68040/68060 interpreter's cache-only estimate.
  * Build: m68k-amigaos-gcc -m68040 -O2 -o Cache-Timing amiga-68060-cache-timing.c
  * Run with both caches enabled. Report timer.device EClock ticks; interrupt
  * and timer-call overhead can add a small amount to the measured interval.
+ * In CPU cycle-exact mode, compare 25 and 50 MHz on the same CPU.
+ * The million-instruction cache-only loop should take about 40 and 20 ms.
+ * On PAL, multiplier 8 and 28375160 Hz should give similar cache-only times.
+ * These estimates check clock scaling only. The DIVU loop also exercises
+ * explicit instruction charges, which use the core's integer cycle unit.
  */
 #include <exec/types.h>
 #include <exec/io.h>
