@@ -187,6 +187,7 @@ static uaecptr ROM_filesys_hack_remove;
 static smp_comm_pipe shellexecute_pipe;
 static uae_u32 segtrack_mode = 0;
 static bool gayle_ide_in_use;
+static uaecptr sysbase;
 
 #define FS_STARTUP 0
 #define FS_GO_DOWN 1
@@ -309,6 +310,15 @@ static struct uaedev_mount_info mountinfo;
 #define ACCESS_READ		-2  /* Synonym */
 #define EXCLUSIVE_LOCK	-1  /* No other access allowed  */
 #define ACCESS_WRITE	-1  /* Synonym */
+
+#define NOTIFY_CLASS	0x40000000
+#define NOTIFY_CODE	0x1234
+
+#define NRF_SEND_MESSAGE 1
+#define NRF_SEND_SIGNAL 2
+#define NRF_WAIT_REPLY 8
+#define NRF_NOTIFY_INITIAL 16
+#define NRF_MAGIC (1 << 31)
 
 /* packet types */
 #define ACTION_CURRENT_VOLUME	 7
@@ -434,6 +444,7 @@ typedef struct notify {
 	uaecptr notifyrequest;
 	TCHAR *fullname;
 	TCHAR *partname;
+	void *unit;
 } Notify;
 
 typedef struct exallkey {
@@ -3227,7 +3238,7 @@ static uae_u32 notifyhash (const TCHAR *s)
 
 static Notify *new_notify (Unit *unit, TCHAR *name)
 {
-	Notify *n = xmalloc (Notify, 1);
+	Notify *n = xcalloc(Notify, 1);
 	uae_u32 hash = notifyhash (name);
 	n->next = unit->notifyhash[hash];
 	unit->notifyhash[hash] = n;
@@ -3235,16 +3246,24 @@ static Notify *new_notify (Unit *unit, TCHAR *name)
 	return n;
 }
 
-#if 0
-static void free_notify_item (Notify *n)
+static uae_u32 check_notify(TrapContext *ctx)
 {
-	xfree (n->fullname);
-	xfree (n->partname);
-	xfree (n);
+	uaecptr nr = trap_get_areg(ctx, 1);
+	uaecptr unitport = trap_get_areg(ctx, 5);
+	Unit *unit = find_unit(unitport);
+	if (unit) {
+		for (int hash = 0; hash < NOTIFY_HASH_SIZE; hash++) {
+			for (Notify *n = unit->notifyhash[hash]; n; n = n->next) {
+				if (n->notifyrequest == nr) {
+					return 1;
+				}
+			}
+		}
+	}
+	return 0;
 }
-#endif
 
-static void free_notify (Unit *unit, int hash, Notify *n)
+static void free_notify(TrapContext *ctx, Unit *unit, int hash, Notify *n)
 {
 	Notify *n1, *prev = 0;
 	for (n1 = unit->notifyhash[hash]; n1; n1 = n1->next) {
@@ -3256,6 +3275,28 @@ static void free_notify (Unit *unit, int hash, Notify *n)
 			break;
 		}
 		prev = n1;
+	}
+	// Remove any non-replied messages
+	uaecptr nr = n->notifyrequest;
+	uae_u32 flags = trap_get_long(ctx, nr + 12);
+	if (flags & NRF_MAGIC) {
+		flags &= ~NRF_MAGIC;
+		trap_put_long(ctx, nr + 12, flags);
+	}
+	uaecptr port = trap_get_long(ctx, nr + 16);
+	if ((flags & NRF_SEND_MESSAGE) && port) {
+		uaecptr msg = port + 20;
+		while(msg) {
+			msg = trap_get_long(ctx, msg + 0);
+			uaecptr nreq = trap_get_long(ctx, msg + 26);
+			uaecptr next = trap_get_long(ctx, msg + 0);
+			if (nreq == nr) {
+				// found something to remove, do it in UAE boot ROM.
+				uae_NotificationRemove(nr);
+				break;
+			}
+			msg = next;
+		}
 	}
 }
 
@@ -3817,25 +3858,21 @@ static uaecptr make_lock(TrapContext *ctx, Unit *unit, uae_u32 uniq, uae_u32 mod
 	return lock;
 }
 
-#define NOTIFY_CLASS	0x40000000
-#define NOTIFY_CODE	0x1234
-
-#define NRF_SEND_MESSAGE 1
-#define NRF_SEND_SIGNAL 2
-#define NRF_WAIT_REPLY 8
-#define NRF_NOTIFY_INITIAL 16
-#define NRF_MAGIC (1 << 31)
-
-static void notify_send(TrapContext *ctx, Unit *unit, Notify *n)
+void notify_send(TrapContext *ctx, Notify *n)
 {
 	uaecptr nr = n->notifyrequest;
 	int flags = trap_get_long(ctx, nr + 12);
+	int cnt = trap_get_long(ctx, nr + 40);
+	Unit *unit = (Unit*)n->unit;
+
+	if (cnt && (flags & NRF_WAIT_REPLY)) {
+		trap_put_long(ctx, nr + 12, flags | NRF_MAGIC);
+		return;
+	}
 
 	if (flags & NRF_SEND_MESSAGE) {
 		if (!(flags & NRF_WAIT_REPLY) || ((flags & NRF_WAIT_REPLY) && !(flags & NRF_MAGIC))) {
-			uae_NotificationHack (unit->port, nr);
-		} else if (flags & NRF_WAIT_REPLY) {
-			trap_put_long(ctx, nr + 12, trap_get_long(ctx, nr + 12) | NRF_MAGIC);
+			uae_NotificationSend (unit->port, nr);
 		}
 	} else if (flags & NRF_SEND_SIGNAL) {
 		uae_Signal (trap_get_long(ctx, nr + 16), 1 << trap_get_byte(ctx, nr + 20));
@@ -3852,7 +3889,7 @@ static void notify_check(TrapContext *ctx, Unit *unit, a_inode *a)
 			int err;
 			a_inode *a2 = find_aino(ctx, unit, 0, n->fullname, &err);
 			if (err == 0 && a == a2)
-				notify_send(ctx, unit, n);
+				notify_send(ctx, n);
 		}
 	}
 	if (a->parent) {
@@ -3863,7 +3900,7 @@ static void notify_check(TrapContext *ctx, Unit *unit, a_inode *a)
 				int err;
 				a_inode *a2 = find_aino(ctx, unit, 0, n->fullname, &err);
 				if (err == 0 && a->parent == a2)
-					notify_send(ctx, unit, n);
+					notify_send(ctx, n);
 			}
 		}
 	}
@@ -3876,30 +3913,31 @@ static void action_add_notify(TrapContext *ctx, Unit *unit, dpacket *packet)
 	Notify *n;
 	TCHAR *name, *p, *partname;
 
-	TRACE((_T("ACTION_ADD_NOTIFY\n")));
-
-	name = char1(ctx, trap_get_long(ctx, nr + 4));
 	flags = trap_get_long(ctx, nr + 12);
 
-	if (!(flags & (NRF_SEND_MESSAGE | NRF_SEND_SIGNAL))) {
+	TRACE((_T("ACTION_ADD_NOTIFY %08x %08x\n"), nr, flags));
+
+	if (!(flags & (NRF_SEND_MESSAGE | NRF_SEND_SIGNAL)) || ((flags & (NRF_SEND_MESSAGE | NRF_SEND_SIGNAL)) == (NRF_SEND_MESSAGE | NRF_SEND_SIGNAL))) {
 		PUT_PCK_RES1 (packet, DOS_FALSE);
 		PUT_PCK_RES2 (packet, ERROR_BAD_NUMBER);
 		return;
 	}
 
+	name = char1(ctx, trap_get_long(ctx, nr + 4));
 #if 0
+	uaecptr aname = trap_get_long(ctx, nr + 0);
+	TCHAR *wname = char1(ctx, aname);
 	write_log (_T("Notify:\n"));
-	write_log (_T("nr_Name '%s'\n"), char1 (trap_get_long(ctx, nr + 0)));
+	write_log (_T("nr_Name '%s'\n"), wname);
 	write_log (_T("nr_FullName '%s'\n"), name);
-	write_log (_T("nr_UserData %08X\n"), trap_get_long(ctx, nr + 8));
-	write_log (_T("nr_Flags %08X\n"), flags);
+	write_log (_T("nr_UserData %08x\n"), trap_get_long(ctx, nr + 8));
+	write_log (_T("nr_Flags %08x\n"), flags);
 	if (flags & NRF_SEND_MESSAGE) {
-		write_log (_T("Message NotifyRequest, port = %08X\n"), trap_get_long(ctx, nr + 16));
+		write_log (_T("Message NotifyRequest, port = %08x\n"), trap_get_long(ctx, nr + 16));
 	} else if (flags & NRF_SEND_SIGNAL) {
-		write_log (_T("Signal NotifyRequest, Task = %08X signal = %d\n"), trap_get_long(ctx, nr + 16), trap_get_long(ctx, nr + 20));
-	} else {
-		write_log (_T("corrupt NotifyRequest\n"));
+		write_log (_T("Signal NotifyRequest, Task = %08x signal = %d (%08x)\n"), trap_get_long(ctx, nr + 16), trap_get_byte(ctx, nr + 20), 1 << trap_get_byte(ctx, nr + 20));
 	}
+	xfree(wname);
 #endif
 
 	p = name + uaetcslen (name) - 1;
@@ -3913,28 +3951,30 @@ static void action_add_notify(TrapContext *ctx, Unit *unit, dpacket *packet)
 	n = new_notify (unit, partname);
 	n->notifyrequest = nr;
 	n->fullname = name;
+	n->unit = unit;
 	if (flags & NRF_NOTIFY_INITIAL) {
 		int err;
 		a_inode *a = find_aino(ctx, unit, 0, n->fullname, &err);
 		if (err == 0)
-			notify_send(ctx, unit, n);
+			notify_send(ctx, n);
 	}
 	PUT_PCK_RES1 (packet, DOS_TRUE);
 }
+
 static void	action_remove_notify(TrapContext *ctx, Unit *unit, dpacket *packet)
 {
 	uaecptr nr = GET_PCK_ARG1 (packet);
 	Notify *n;
 	int hash;
 
-	TRACE((_T("ACTION_REMOVE_NOTIFY\n")));
+	TRACE((_T("ACTION_REMOVE_NOTIFY NR=%08x\n"), nr));
 	for (hash = 0; hash < NOTIFY_HASH_SIZE; hash++) {
 		for (n = unit->notifyhash[hash]; n; n = n->next) {
 			if (n->notifyrequest == nr) {
 				//write_log (_T("NotifyRequest %08X freed\n"), n->notifyrequest);
 				xfree (n->fullname);
 				xfree (n->partname);
-				free_notify (unit, hash, n);
+				free_notify(ctx, unit, hash, n);
 				PUT_PCK_RES1 (packet, DOS_TRUE);
 				return;
 			}
@@ -5013,27 +5053,6 @@ static uae_u32 exall_helper(TrapContext *ctx)
 		}
 	}
 	return 1;
-}
-
-static uae_u32 REGPARAM2 fsmisc_helper(TrapContext *ctx)
-{
-	int mode = trap_get_dreg(ctx, 0);
-
-	switch (mode)
-	{
-	case 0:
-	return exall_helper(ctx);
-	case 1:
-	return filesys_media_change_reply (0);
-	case 2:
-	return filesys_media_change_reply (1);
-	case 3:
-		uae_u32 t = getlocaltime ();
-		uae_u32 secs = (uae_u32)t - (8 * 365 + 2) * 24 * 60 * 60;
-		write_log("getlocaltime %u %u\n", t, secs);
-		return secs;
-	}
-	return 0;
 }
 
 static void action_examine_object(TrapContext *ctx, Unit *unit, dpacket *packet)
@@ -7097,6 +7116,9 @@ static uae_u32 REGPARAM2 exter_int_helper(TrapContext *ctx)
 		return 0;
 	} else if (n >= 30 && n <= 39) {
 		return filesys_shellexecute2_process(n, ctx);
+	} else if (n == 40) {
+		// TODO: host notification request
+		return 0;
 	}
 
 	if (n == 1) {
@@ -7185,7 +7207,7 @@ static uae_u32 REGPARAM2 exter_int_helper(TrapContext *ctx)
 				trap_set_areg(ctx, 1, read_comm_pipe_u32_blocking(&native2amiga_pending));
 				return 4;
 
-				case 4: /* NotifyHack() */
+				case 4: /* NotificationSend() */
 				trap_set_areg(ctx, 0, read_comm_pipe_u32_blocking(&native2amiga_pending));
 				trap_set_areg(ctx, 1, read_comm_pipe_u32_blocking(&native2amiga_pending));
 				return 5;
@@ -7216,6 +7238,10 @@ static uae_u32 REGPARAM2 exter_int_helper(TrapContext *ctx)
 					trap_set_areg(ctx, 0, read_comm_pipe_u32_blocking(&native2amiga_pending));
 					return 8;
 				}
+
+				case 8: /* NotificationRemove() */
+				trap_set_areg(ctx, 0, read_comm_pipe_u32_blocking(&native2amiga_pending));
+				return 9;
 
 				default:
 				write_log(_T("exter_int_helper: unknown native action %X\n"), cmd);
@@ -7807,11 +7833,10 @@ static uae_u32 REGPARAM2 filesys_doio(TrapContext *ctx)
 
 static uaecptr add_resident(TrapContext *ctx, uaecptr resaddr, uaecptr myres)
 {
-	uaecptr sysbase, reslist, prevjmp, resptr;
+	uaecptr reslist, prevjmp, resptr;
 
 	uae_s8 myrespri = trap_get_byte(ctx, myres + 13); // rt_Pri
 
-	sysbase = trap_get_long(ctx, 4);
 	prevjmp = 0;
 	reslist = trap_get_long(ctx, sysbase + 300); // ResModules
 	for (;;) {
@@ -7911,6 +7936,7 @@ static uae_u32 REGPARAM2 filesys_diagentry (TrapContext *ctx)
 	uae_u8 *baseaddr;
 
 	filesys_configdev = trap_get_areg(ctx, 3);
+	sysbase = trap_get_areg(ctx, 6);
 
 	if (currprefs.uaeboard > 1) {
 		baseaddr = uaeboard_bank.baseaddr;
@@ -9633,6 +9659,30 @@ void filesys_vsync (void)
 			}
 		}
 	}
+}
+
+static uae_u32 REGPARAM2 fsmisc_helper(TrapContext *ctx)
+{
+	int mode = trap_get_dreg(ctx, 0);
+
+	switch (mode)
+	{
+		case 0:
+		return exall_helper(ctx);
+		case 1:
+		return filesys_media_change_reply(0);
+		case 2:
+		return filesys_media_change_reply(1);
+		case 3:
+		{
+			uae_u32 t = getlocaltime();
+			uae_u32 secs = (uae_u32)t - (8 * 365 + 2) * 24 * 60 * 60;
+			return secs;
+		}
+		case 4: // check if notify is active
+		return check_notify(ctx);
+	}
+	return 0;
 }
 
 void filesys_cleanup(void)

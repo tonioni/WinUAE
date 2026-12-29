@@ -660,46 +660,102 @@ EXTT_reply:
 	bra.b EXTT_loop
 EXTT_cause:
 	cmp.w #4,d0
-	bgt.b EXTT_notificationhack
+	bgt.b EXTT_notificationsend
 	jsr -$b4(a6)	; Cause
 	bra.b EXTT_loop
-EXTT_notificationhack:
+EXTT_notificationsend:
 	cmp.w #5,d0
 	bgt.b EXTT_shellexec
+	; send notification message
+	bsr sendnotification
+	bra EXTT_loop
+EXTT_shellexec
+	cmp.w #6,d0
+	bgt.s EXTT_shellexec2
+	bsr.w doshellexecute
+	bra.w EXTT_loop
+EXTT_shellexec2
+	cmp.w #7,d0
+	bgt.s EXTT_clocksync
+	bsr.w doshellexecute2
+	bra.w EXTT_loop
+EXTT_clocksync
+	cmp.w #8,d0
+	bgt.s EXTT_clockreset
+	move.l a5,a1
+	move.l a1,d0
+	beq.w EXTT_loop
+	bsr clockreset
+	bra.w EXTT_loop
+EXTT_clockreset
+	cmp.w #9,d0
+	bgt.s EXTT_notify
+	bsr.s removenotifications
+	bra.w EXTT_loop
+EXTT_notify
+	cmp.w #10,d0
+	bgt.s EXTT_gen
+	move.w #$FF50,d0 ; exter_int_helper
+	bsr.w getrtbaselocal
+	moveq #40,d0
+	jsr (a0)
+	bra.w EXTT_loop
+EXTT_gen
+	cmp.w #100,d0
+	bcs.w EXTT_loop
+	; >100: generic exter_int_helper callback
+	move.l d0,d1
+	move.w #$FF50,d0 ; exter_int_helper
+	bsr.w getrtbaselocal
+	move.l d1,d0
+	jsr (a0)
+	bra.w EXTT_loop
+
+removenotifications:
+	move.l a0,a3 ; notifyrequest
+	move.l 16(a3),a0 ; port
+	move.l 20(a0),a2 ; MsgList.lh_Head
+.next2
+	move.l (a2),d2 ; ln_Succ
+	beq.s .end
+	cmp.l 26(a2),a3 ; nm_NReq == nr
+	bne.s .next
+	subq.l #1,40(a3) ; nr_MsgCount
+	; RemoveNode
+	move.l a2,a1
+    move.l (a1)+,a0
+    move.l (a1),a1
+    move.l a0,(a1)
+    move.l a1,4(a0)
+	move.l a2,a1
+	moveq #38,d0
+	jsr FreeMem(a6)
+.next
+	move.l d2,a2
+	bra.s .next2
+.end
+	rts
+
+sendnotification:
 	movem.l a0-a1,-(sp)
 	moveq #38,d0
 	move.l #65536+1,d1
 	jsr AllocMem(a6)
 	movem.l (sp)+,a0-a1
 	move.l d0,a2
+	tst.l d0
+	beq.w EXTT_loop
 	move.b #8,8(a2)
 	move.l a0,14(a2)
 	move.w #38,18(a2)
 	move.l #NOTIFY_CLASS,20(a2)
 	move.w #NOTIFY_CODE,24(a2)
-	move.l a1,26(a2)
+	move.l a1,26(a2) ; nm_NReq
+	addq.l #1,40(a1); nr_MsgCount
 	move.l 16(a1),a0
 	move.l a2,a1
 	jsr -366(a6) ; PutMsg
-	bra.w EXTT_loop
-EXTT_shellexec
-	cmp.w #6,d0
-	bgt.s EXTT_shellexec2
-	bsr.s doshellexecute
-	bra.w EXTT_loop
-EXTT_shellexec2
-	cmp.w #7,d0
-	bgt.s EXTT_clocksync
-	bsr.s doshellexecute2
-	bra.w EXTT_loop
-EXTT_clocksync
-	cmp.w #8,d0
-	bgt.w EXTT_loop
-	move.l a5,a1
-	move.l a1,d0
-	beq.w EXTT_loop
-	bsr clockreset
-	bra.w EXTT_loop
+	rts
 
 doshellexecute
 	lea shellexecname(pc),a0
@@ -2270,18 +2326,26 @@ FSML_loop:
 	bne.s nonnotif
 	cmp.w #38,18(a4)
 	bne.s nonnotif
-	move.l 26(a4),a0 ; NotifyRequest
-	move.l 12(a0),d0 ; flags
+	move.l 26(a4),a2 ; NotifyRequest
+	move.l 12(a2),d0 ; nr_Flags
 	and.l #NRF_WAIT_REPLY|NRF_MAGIC,d0
 	cmp.l #NRF_WAIT_REPLY|NRF_MAGIC,d0
 	bne.s nonoti
-	and.l #~NRF_MAGIC,12(a0)
-	move.l 16(a0),a0
+	move.w #$ff58,d0 ; fsmisc_helper
+	bsr.w getrtbaselocal
+	moveq #4,d0 ; check_notify
+	move.l a2,a1
+	jsr (a0)
+	tst.l d0
+	beq.s nonoti
+	and.l #~NRF_MAGIC,12(a2) ; nr_Flags
+	move.l 16(a2),a0 
 	move.l a4,a1
 	move.b #8,(a1)
 	jsr -366(a6) ; PutMsg
 	bra.w FSML_loop
 nonoti
+	subq.l #1,40(a2) ; nr_MsgCount
 	move.l a4,a1
 	moveq #38,d0
 	jsr FreeMem(a6)
