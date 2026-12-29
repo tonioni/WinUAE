@@ -188,6 +188,7 @@ static smp_comm_pipe shellexecute_pipe;
 static uae_u32 segtrack_mode = 0;
 static bool gayle_ide_in_use;
 static uaecptr sysbase;
+static uae_u64 uniq_counter;
 
 #define FS_STARTUP 0
 #define FS_GO_DOWN 1
@@ -425,6 +426,7 @@ struct lockrecord
 	uae_u32 mode;
 	uae_s32 timeout;
 	uae_u32 msg;
+	uae_u64 uniq;
 };
 
 typedef struct key {
@@ -4479,6 +4481,7 @@ static struct lockrecord *new_record(key *k, uaecptr packet, uae_u64 pos, uae_u6
 {
 	struct lockrecord *lr = xcalloc(struct lockrecord, 1);
 	if (lr) {
+		lr->uniq = ++uniq_counter;
 		lr->uniq_fh = k->uniq;
 		lr->uniq_aino = k->aino->uniq;
 		lr->packet = packet;
@@ -4538,21 +4541,45 @@ static void record_timeout(TrapContext *ctx, Unit *unit)
 	}
 }
 
+static void record_wait_complete(TrapContext *ctx, Unit *unit, struct lockrecord *lr)
+{
+	TRACE_RECORD((_T("Queued record released %x (%x), %llu, %llu, %d, %d\n"),
+		lr->uniq_fh, lr->uniq_aino, lr->pos, lr->len, lr->mode, lr->timeout));
+	// mark packet as complete
+	lr->timeout = 0;
+	PUT_PCK_DIRECT_RES1(lr->packet, DOS_TRUE, ctx);
+	trap_put_long(ctx, lr->msg + 4, 0xfffffffe);
+}
+
 static void record_check_waiting(TrapContext *ctx, Unit *unit)
 {
+	bool completed = false;
 	// If another record is still waiting for same file but with different file handle
-	for (struct lockrecord *lr = unit->lockrecords; lr; lr = lr->next) {
-		if (lr->timeout > 0) {
-			if (!record_collides(unit, lr)) {
-				TRACE_RECORD((_T("Queued record released %x (%x), %llu, %llu, %d, %d\n"),
-					lr->uniq_fh, lr->uniq_aino, lr->pos, lr->len, lr->mode, lr->timeout));
-				// mark packet as complete
-				lr->timeout = 0;
-				PUT_PCK_DIRECT_RES1(lr->packet, DOS_TRUE, ctx);
-				trap_put_long(ctx, lr->msg + 4, 0xfffffffe);
-				uae_Signal(get_long(unit->volume + 176 - 32), 1 << 13);
+	struct lockrecord *lr = NULL;
+	for (struct lockrecord *lrloop = unit->lockrecords; lrloop; lrloop = lrloop->next) {
+		if (lrloop->timeout > 0) {
+			if (!record_collides(unit, lrloop)) {
+				// oldest waiter wins
+				if (!lr || lrloop->uniq < lr->uniq) {
+					lr = lrloop;
+				}
 			}
 		}
+	}
+	if (lr) {
+		record_wait_complete(ctx, unit, lr);
+		// check if we have other shared waiting waiters that are also not colliding anymore.
+		if (lr->mode == REC_SHARED) {
+			for (struct lockrecord *lrloop = unit->lockrecords; lrloop; lrloop = lrloop->next) {
+				if (lrloop->timeout > 0 && lrloop->mode == REC_SHARED) {
+					if (!record_collides(unit, lrloop)) {
+						record_wait_complete(ctx, unit, lrloop);
+					}
+				}
+			}
+		}
+		// Signal Amiga side task to process completed packets.
+		uae_Signal(get_long(unit->volume + 176 - 32), 1 << 13);
 	}
 }
 
@@ -7654,6 +7681,7 @@ static void filesys_reset2 (void)
 	units = 0;
 	key_uniq = 0;
 	a_uniq = 0;
+	uniq_counter = 0;
 	free_mountinfo ();
 }
 
