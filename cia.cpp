@@ -3335,7 +3335,7 @@ uae_u8 *restore_cia(int num, uae_u8 *src)
 	l = restore_u8();					/* TOD latched value */
 	l |= restore_u8() << 8;
 	l |= restore_u8() << 16;
-	c->tol = w;
+	c->tol = l;
 	l = restore_u8();					/* alarm */
 	l |= restore_u8() << 8;
 	l |= restore_u8() << 16;
