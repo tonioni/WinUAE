@@ -4468,7 +4468,7 @@ static void compute_spcflag_copper(void)
 		copper_enabled_thisline = 1;
 		return;
 	}
-	if (!is_copper_dma(true)) {
+	if (!is_copper_dma(false) && !is_copper_dma(true)) {
 		copper_enabled_thisline = 0;
 		return;
 	}
