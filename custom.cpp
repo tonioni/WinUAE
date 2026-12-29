@@ -9509,7 +9509,7 @@ static void generate_copper(void)
 		// Copper state machine restart after COPxJMP strobe
 		cop_state.startstrobe &= ~0x80;
 		if (cop_state.startstrobe & 7) {
-			cop_state.strobe = cop_state.startstrobe & 0x7f;
+			cop_state.strobe |= cop_state.startstrobe & 0x7f;
 			cop_state.irload1 = 0;
 			cop_state.irload2 = 0;
 			cop_state.load1 = 0;
