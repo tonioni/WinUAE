@@ -3719,7 +3719,7 @@ static void BPLCON0(uae_u16 v)
 	uae_u16 va = BPLCON0_Agnus_mask(v);
 
 #if SPRBORDER
-	v |= 1;
+	va |= 1;
 #endif
 	if (bplcon0 == va) {
 		return;
@@ -3733,9 +3733,9 @@ static void BPLCON0(uae_u16 v)
 	}
 
 	if (copper_access || (!copper_access && currprefs.cpu_memory_cycle_exact)) {
-		pipelined_custom_write(BPLCON0_delayed, v, 2);
+		pipelined_custom_write(BPLCON0_delayed, va, 2);
 	} else {
-		BPLCON0_delayed(v);
+		BPLCON0_delayed(va);
 	}
 }
 
@@ -11145,6 +11145,30 @@ static void decide_hsync(void)
 	}
 }
 
+// WAIT for line 255 followed by WAIT for following line(s): handle quickly.
+static bool can_fast_copper(void)
+{
+	int h = cop_state.hcmp;
+	if (cop_state.inst == COP_INS_WAIT) {
+		if (vpos == 255 && cop_state.ir[0] == 0xffdf && cop_state.ir[1] == 0xfffe) {
+			uaecptr ip = cop_state.ip;
+			uae_u16 ir1 = chipmem_wget_indirect(ip);
+			uae_u16 ir2 = chipmem_wget_indirect(ip + 2);
+			ip += 4;
+			if (ir2 == 0xfffe) {
+				cop_state.ir[0] = ir1;
+				cop_state.ir[1] = ir2;
+				cop_state.vcmp = (cop_state.ir[0] & (cop_state.ir[1] | 0x8000)) >> 8;
+				cop_state.hcmp = (cop_state.ir[0] & cop_state.ir[1] & 0xfe);
+				copper_enabled_thisline = 0;
+				cop_state.ip = ip;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 #if 0
 static bool can_fast_copper(void)
 {
@@ -11230,13 +11254,9 @@ static int can_fast_custom(void)
 	}
 	compute_spcflag_copper();
 	if (copper_enabled_thisline) {
-#if 0
 		if (!can_fast_copper()) {
 			return 0;
 		}
-#else
-		return 0;
-#endif
 	}
 	if (vpos == plflastline || vpos == plffirstline) {
 		return 0;
