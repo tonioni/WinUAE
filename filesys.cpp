@@ -7018,6 +7018,8 @@ static int action_lock_record64(TrapContext *ctx, Unit *unit, dpacket *packet, u
 		}
 		TRACE_RECORD((_T("Collision, timeout=%d\n"), timeout));
 		noreply = true;
+	} else {
+		lr->timeout = 0;
 	}
 
 	if (unit->lockrecords) {
