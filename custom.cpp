@@ -2653,7 +2653,7 @@ static uae_u16 VHPOSR(void)
 	uae_u16 hp = GETHPOS();
 	incpos(&hp, &vp);
 	vp <<= 8;
-	vp |= hp;
+	vp |= hp & 0xff;
 
 #if 0
 	if (0 || M68K_GETPC < 0x00f00000 || M68K_GETPC >= 0x10000000)
