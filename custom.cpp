@@ -440,6 +440,7 @@ static int hsync_change_count;
 
 
 int maxhpos = MAXHPOS_PAL;
+static int maxhpos_hhpos;
 static int maxhpos_long;
 int maxhpos_short = MAXHPOS_PAL;
 static bool maxhpos_lol;
@@ -498,7 +499,8 @@ static uae_u16 vbstop, vbstrt;
 static uae_u16 hcenter;
 static uae_u16 hsstrt_v2, hsstop_v2;
 static bool ocs_blanked;
-static uae_u16 sprhstrt, sprhstop, bplhstrt, bplhstop, hhpos;
+static uae_u16 sprhstrt, sprhstop, bplhstrt, bplhstop;
+static uae_u8 hhpos;
 static bool uhres_spr, uhres_bpl;
 static int uhres_state;
 static uae_u16 sprhstrt_v, sprhstop_v, bplhstrt_v, bplhstop_v;
@@ -1984,6 +1986,7 @@ static void init_beamcon0(void)
 		maxvpos = vtotal + 1;
 		maxhpos = htotal + 1;
 	}
+	maxhpos_hhpos = htotal + 1;
 
 	// after vsync, it seems earlier possible visible line is vsync+3.
 	vsync_startline = currprefs.cs_vsyncadjust / 2;
@@ -2477,6 +2480,7 @@ static void setmaxhpos(void)
 	maxhpos = maxhpos_short + lol;
 	maxhpos_lol = lol;
 	maxhpos_long = linetoggle ? maxhpos_short + 1 : -1;
+	maxhpos_hhpos = lol ? htotal + 2 : htotal + 1;
 }
 
 #define CPU_ACCURATE (currprefs.cpu_model < 68020 || (currprefs.cpu_model == 68020 && currprefs.cpu_memory_cycle_exact))
@@ -2684,9 +2688,14 @@ static uae_u16 HHPOSR(void)
 	return v;
 }
 
-static void HHPOS(uae_u16 v)
+static void HHPOS_write(uae_u32 v)
 {
 	hhpos = v & (MAXHPOS_ROWS - 1);
+}
+
+static void HHPOS(uae_u16 v)
+{
+	event2_newevent_xx(-1, 2 * CYCLE_UNIT, v, HHPOS_write);
 }
 
 static void SPRHSTRT(uae_u16 v)
@@ -8092,7 +8101,7 @@ uae_u8 *restore_custom(uae_u8 *src)
 	SPRHSTOP(RW);			/* 1D2 SPRHSTOP */
 	BPLHSTRT(RW);			/* 1D4 BPLHSTRT */
 	BPLHSTOP(RW);			/* 1D6 BPLHSTOP */
-	hhpos = RW;				/* 1D8 HHPOSW */
+	hhpos = RW & 0xff;		/* 1D8 HHPOSW */
 	RW;						/* 1DA HHPOSR */
 	new_beamcon0 = RW;		/* 1DC BEAMCON0 */
 	hsstrt = RW;			/* 1DE HSSTRT */
@@ -11679,12 +11688,20 @@ static void inc_cck(void)
 	// must check end of line first
 	if (agnus_hpos == maxhpos || agnus_hpos == maxhpos_long) {
 		agnus_hpos = 0;
+		// This probably is a chip bug. Almost always when DUAL=0 and HTOTAL < maxhpos.
+		// hhpos is reset when hpos is reset. If HOTAL >= maxhpos: HTOTAL never resets.
+		// Randomly it is reset at HTOTAL. It works correctly when DUAL=1.
+		// So lets emulate the more common case.
+		if (!beamcon0_dual && (htotal < agnus_hpos || !programmed_register_accessed_h)) {
+			hhpos = 0;
+		}
 		if (issyncstopped(bplcon0) && !syncs_stopped) {
 			if (!lol) {
 				setsyncstopped();
 			}
 		}
 	}
+
 	if (syncs_stopped) {
 		setsyncstoppos();
 		set_fakehsync_handler();
@@ -11693,12 +11710,9 @@ static void inc_cck(void)
 		rga_denise_cycle &= DENISE_RGA_SLOT_MASK;
 		rga_denise_cycle_count_end++;
 	}
-	if (beamcon0_dual) {
-		if (hhpos == maxhpos || hhpos == maxhpos_long) {
-			hhpos = 0;
-		}
-	} else {
-		hhpos = agnus_hpos;
+
+	if (beamcon0_dual && hhpos == maxhpos_hhpos) {
+		hhpos = 0;
 	}
 
 	// before VPOSW write modifications
@@ -11762,7 +11776,7 @@ static void check_hsyncs_hardwired(void)
 	int hp = agnus_hpos;
 	bool pal = beamcon0_pal;
 	bool realpal = pal && !agnusa1000;
-	int hhp = beamcon0_dual ? hhpos : agnus_hpos;
+	int hhp = agnus_hpos;
 
 	bool is_hsstrt = hp == 18;
 	bool is_hsstop = hp == 35;
