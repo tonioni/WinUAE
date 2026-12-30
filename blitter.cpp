@@ -1538,8 +1538,10 @@ static void maybe_load_mods(void)
 		if (c == blt_info.blt_change_cycles) {
 			blitter_doblit_last();
 		}
-		blitdesc = bltcon1_next & BLTDESC;
-		blit_dof = ecs_agnus && (bltcon1_next & BLTDOFF);
+
+		uae_u16 con1 = blt_info.blit_queued ? bltcon1_next : blt_info.bltcon1;
+		blitdesc = con1 & BLTDESC;
+		blit_dof = ecs_agnus && (con1 & BLTDOFF);
 
 		calc_mods();
 		if (!blt_info.blt_mod_cycles[0] && !blt_info.blt_mod_cycles[1] && !blt_info.blt_mod_cycles[2] && !blt_info.blt_mod_cycles[3]) {
