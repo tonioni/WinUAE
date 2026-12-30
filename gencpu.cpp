@@ -4505,7 +4505,8 @@ static void movem_mmu030 (const char *code, int size, bool put, bool aipi, bool 
 		out("%cmask = nextmask;\n", reg);
 		out("}\n");
 	}
-	if (aipi || apdi)
+	// A load's (An)+ is written by genmovemel(), after the prefetch.
+	if (put && (aipi || apdi))
 		out("m68k_areg(regs, dstreg) = srca;\n");
 	if (put) {
 		if (MMU68030_LAST_WRITE) {
@@ -4649,6 +4650,11 @@ static void genmovemel(uae_u16 opcode)
 	count_ncycles++;
 	fill_prefetch_next_t();
 	get_prefetch_020();
+	if (using_mmu == 68030 && table68k[opcode].dmode == Aipi) {
+		// Only now: if the prefetch faults, the instruction is restarted
+		// from scratch and must find the register unchanged.
+		out("m68k_areg(regs, dstreg) = srca;\n");
+	}
 }
 
 static void genmovemel_ce(uae_u16 opcode)
