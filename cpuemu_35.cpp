@@ -23481,8 +23481,8 @@ void REGPARAM2 op_4c98_35_ff(uae_u32 opcode)
 		movem_cnt++;
 		amask = nextmask;
 	}
-	m68k_areg(regs, dstreg) = srca;
 	regs.irc = get_iword_mmu030c_opcode_state(4);
+	m68k_areg(regs, dstreg) = srca;
 	m68k_incpci(4);
 	return;
 }
@@ -23894,8 +23894,8 @@ void REGPARAM2 op_4cd8_35_ff(uae_u32 opcode)
 		movem_cnt++;
 		amask = nextmask;
 	}
-	m68k_areg(regs, dstreg) = srca;
 	regs.irc = get_iword_mmu030c_opcode_state(4);
+	m68k_areg(regs, dstreg) = srca;
 	m68k_incpci(4);
 	return;
 }
