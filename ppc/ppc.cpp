@@ -47,61 +47,6 @@ static bool ppc_cs_initialized;
 static std::mutex ppc_mutex, ppc_mutex2;
 #endif
 
-void uae_ppc_spinlock_get(void)
-{
-#ifdef WIN32_SPINLOCK
-	EnterCriticalSection(&ppc_cs2);
-	ppc_spinlock_waiting = true;
-	EnterCriticalSection(&ppc_cs1);
-	ppc_spinlock_waiting = false;
-	LeaveCriticalSection(&ppc_cs2);
-#else
-	ppc_mutex2.lock();
-	ppc_spinlock_waiting = true;
-	ppc_mutex.lock();
-	ppc_spinlock_waiting = false;
-	ppc_mutex2.unlock();
-#endif
-#if SPINLOCK_DEBUG
-	if (spinlock_cnt != 0)
-		write_log(_T("uae_ppc_spinlock_get %d!\n"), spinlock_cnt);
-	spinlock_cnt++;
-#endif
-}
-
-void uae_ppc_spinlock_release(void)
-{
-#if SPINLOCK_DEBUG
-	if (spinlock_cnt != 1)
-		write_log(_T("uae_ppc_spinlock_release %d!\n"), spinlock_cnt);
-	spinlock_cnt--;
-#endif
-#ifdef WIN32_SPINLOCK
-	LeaveCriticalSection(&ppc_cs1);
-#else
-	ppc_mutex.unlock();
-#endif
-}
-
-static void uae_ppc_spinlock_create(void)
-{
-#ifdef WIN32_SPINLOCK
-#if SPINLOCK_DEBUG
-	write_log(_T("uae_ppc_spinlock_create\n"));
-#endif
-	if (ppc_cs_initialized) {
-		DeleteCriticalSection(&ppc_cs1);
-		DeleteCriticalSection(&ppc_cs2);
-	}
-	InitializeCriticalSectionAndSpinCount(&ppc_cs1, CRITICAL_SECTION_SPIN_COUNT);
-	InitializeCriticalSectionAndSpinCount(&ppc_cs2, CRITICAL_SECTION_SPIN_COUNT);
-#if SPINLOCK_DEBUG
-	spinlock_cnt = 0;
-#endif
-	ppc_cs_initialized = true;
-#endif
-}
-
 volatile int ppc_state;
 static volatile bool ppc_thread_running;
 static volatile bool ppc_access;
@@ -111,34 +56,6 @@ static bool ppc_paused;
 
 #define KB * 1024
 #define MB * (1024 * 1024)
-
-/* Dummy PPC implementation */
-
-static void PPCCALL dummy_ppc_cpu_map_memory(PPCMemoryRegion *regions, int count) { }
-static void PPCCALL dummy_ppc_cpu_run_continuous(void) { }
-
-static void PPCCALL dummy_ppc_cpu_pause(int pause)
-{
-    UAE_LOG_STUB("pause=%d\n", pause);
-}
-
-/* The common code calls these QEMU entry points without checking which
- * implementation is loaded. No thread is the PPC CPU thread, locking
- * always succeeds and interrupts go nowhere. */
-
-static bool UAECALL dummy_qemu_uae_ppc_in_cpu_thread(void)
-{
-	return false;
-}
-
-static void UAECALL dummy_qemu_uae_ppc_external_interrupt(bool active)
-{
-}
-
-static int UAECALL dummy_qemu_uae_lock(int type)
-{
-	return 0;
-}
 
 /* Functions typedefs for PPC implementation */
 
@@ -170,6 +87,107 @@ static struct impl {
 	qemu_uae_lock_function lock;
 
 } impl;
+
+static bool using_qemu(void)
+{
+	return ppc_implementation == PPC_IMPLEMENTATION_QEMU;
+}
+
+static void request_qemu_ppc_jit_flush(void)
+{
+	/* OS3.x/WarpOS can patch PPC code/page tables from the m68k side,
+	 * bypassing QEMU's PPC softmmu. Flush once at the next m68k->PPC handoff. */
+	if (!qemu_ppc_jit_flush_pending || !using_qemu() || !impl.flush_jit || regs.halted) {
+		return;
+	}
+	qemu_ppc_jit_flush_pending = false;
+	impl.flush_jit();
+}
+
+void uae_ppc_spinlock_get(void)
+{
+#ifdef WIN32_SPINLOCK
+	EnterCriticalSection(&ppc_cs2);
+	ppc_spinlock_waiting = true;
+	EnterCriticalSection(&ppc_cs1);
+	ppc_spinlock_waiting = false;
+	LeaveCriticalSection(&ppc_cs2);
+#else
+	ppc_mutex2.lock();
+	ppc_spinlock_waiting = true;
+	ppc_mutex.lock();
+	ppc_spinlock_waiting = false;
+	ppc_mutex2.unlock();
+#endif
+#if SPINLOCK_DEBUG
+	if (spinlock_cnt != 0)
+		write_log(_T("uae_ppc_spinlock_get %d!\n"), spinlock_cnt);
+	spinlock_cnt++;
+#endif
+}
+
+void uae_ppc_spinlock_release(void)
+{
+	/* The PPC may run as soon as the spinlock is free: request the flush first. */
+	request_qemu_ppc_jit_flush();
+#if SPINLOCK_DEBUG
+	if (spinlock_cnt != 1)
+		write_log(_T("uae_ppc_spinlock_release %d!\n"), spinlock_cnt);
+	spinlock_cnt--;
+#endif
+#ifdef WIN32_SPINLOCK
+	LeaveCriticalSection(&ppc_cs1);
+#else
+	ppc_mutex.unlock();
+#endif
+}
+
+static void uae_ppc_spinlock_create(void)
+{
+#ifdef WIN32_SPINLOCK
+#if SPINLOCK_DEBUG
+	write_log(_T("uae_ppc_spinlock_create\n"));
+#endif
+	if (ppc_cs_initialized) {
+		DeleteCriticalSection(&ppc_cs1);
+		DeleteCriticalSection(&ppc_cs2);
+	}
+	InitializeCriticalSectionAndSpinCount(&ppc_cs1, CRITICAL_SECTION_SPIN_COUNT);
+	InitializeCriticalSectionAndSpinCount(&ppc_cs2, CRITICAL_SECTION_SPIN_COUNT);
+#if SPINLOCK_DEBUG
+	spinlock_cnt = 0;
+#endif
+	ppc_cs_initialized = true;
+#endif
+}
+
+/* Dummy PPC implementation */
+
+static void PPCCALL dummy_ppc_cpu_map_memory(PPCMemoryRegion *regions, int count) { }
+static void PPCCALL dummy_ppc_cpu_run_continuous(void) { }
+
+static void PPCCALL dummy_ppc_cpu_pause(int pause)
+{
+    UAE_LOG_STUB("pause=%d\n", pause);
+}
+
+/* The common code calls these QEMU entry points without checking which
+ * implementation is loaded. No thread is the PPC CPU thread, locking
+ * always succeeds and interrupts go nowhere. */
+
+static bool UAECALL dummy_qemu_uae_ppc_in_cpu_thread(void)
+{
+	return false;
+}
+
+static void UAECALL dummy_qemu_uae_ppc_external_interrupt(bool active)
+{
+}
+
+static int UAECALL dummy_qemu_uae_lock(int type)
+{
+	return 0;
+}
 
 static void load_dummy_implementation(void)
 {
@@ -258,25 +276,9 @@ static void load_ppc_implementation(void)
 	ppc_implementation = PPC_IMPLEMENTATION_DUMMY;
 }
 
-static bool using_qemu(void)
-{
-	return ppc_implementation == PPC_IMPLEMENTATION_QEMU;
-}
-
 void uae_ppc_mark_code_cache_dirty(void)
 {
 	qemu_ppc_jit_flush_pending = true;
-}
-
-static void request_qemu_ppc_jit_flush(void)
-{
-	/* OS3.x/WarpOS can patch PPC code/page tables from the m68k side,
-	 * bypassing QEMU's PPC softmmu. Flush once at the next m68k->PPC handoff. */
-	if (!qemu_ppc_jit_flush_pending || !using_qemu() || !impl.flush_jit || regs.halted) {
-		return;
-	}
-	qemu_ppc_jit_flush_pending = false;
-	impl.flush_jit();
 }
 
 enum PPCLockMethod {
@@ -561,7 +563,6 @@ static void ppc_thread(void *v)
 void uae_ppc_execute_check(void)
 {
 	if (ppc_spinlock_waiting) {
-		request_qemu_ppc_jit_flush();
 		uae_ppc_spinlock_release();
 		uae_ppc_spinlock_get();
 	}
@@ -569,7 +570,6 @@ void uae_ppc_execute_check(void)
 
 void uae_ppc_execute_quick()
 {
-	request_qemu_ppc_jit_flush();
 	uae_ppc_spinlock_release();
 	sleep_millis_main(1);
 	uae_ppc_spinlock_get();
