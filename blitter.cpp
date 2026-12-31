@@ -1198,8 +1198,11 @@ static int get_current_channel(void)
 			if (lastw) {
 				return 5;
 			}
-			// also without channel A: the pixel is still processed
-			nreg &= 0x74; // A
+			if (blt_info.bltcon0 & BLTCHA) {
+				nreg &= 0x74; // A
+			} else {
+				return 7; // idle
+			}
 		}
 		// B
 		if (shifter[1] && (blt_info.bltcon0 & BLTCHB)) {
@@ -1567,7 +1570,7 @@ void process_blitter(struct rgabuf *rga)
 
 		decide_blitter_idle(value);
 
-	} else if (c == 1 && line) { // line 1/4 (A, free)
+	} else if ((c == 1 || c == 7) && line) { // line 1/4 (A, free)
 
 		decide_blitter_idle(value);
 		if (dat & BLITTER_PIPELINE_FIRST) {
