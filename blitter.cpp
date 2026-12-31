@@ -1198,9 +1198,8 @@ static int get_current_channel(void)
 			if (lastw) {
 				return 5;
 			}
-			if (blt_info.bltcon0 & BLTCHA) {
-				nreg &= 0x74; // A
-			}
+			// also without channel A: the pixel is still processed
+			nreg &= 0x74; // A
 		}
 		// B
 		if (shifter[1] && (blt_info.bltcon0 & BLTCHB)) {
