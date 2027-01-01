@@ -9572,7 +9572,7 @@ static void bitplane_rga_ptmod(void)
 {
 	struct rgabuf *r = read_rga_in();
 	if (r->alloc > 0) {
-		if (r->type == CYCLE_BITPLANE) {
+		if ((r->type & (CYCLE_BITPLANE | CYCLE_SPRITE)) == (CYCLE_BITPLANE)) {
 			int bpl = r->bpldat & 7;
 			bool domod = (r->bpldat & 8) != 0;
 			int mod = 0;
@@ -9589,7 +9589,7 @@ static void bitplane_rga_ptmod(void)
 			}
 			write_rga_update(r, &bplpt[bpl]);
 			r->bplmod = mod;
-		} else if (r->type == CYCLE_SPRITE) {
+		} else if ((r->type & (CYCLE_BITPLANE | CYCLE_SPRITE | CYCLE_STROBE | CYCLE_REFRESH)) == (CYCLE_SPRITE)) {
 			// OCS off by one bitplane sprite cycle stealing bug
 			if (bprun && !ecs_agnus) {
 				clear_rga(r);
@@ -9598,7 +9598,7 @@ static void bitplane_rga_ptmod(void)
 				struct sprite *s = &spr[num];
 				write_rga_update(r, &s->pt);
 			}
-		} else if (r->type == (CYCLE_BITPLANE | CYCLE_SPRITE)) {
+		} else if ((r->type & (CYCLE_BITPLANE | CYCLE_SPRITE |CYCLE_STROBE | CYCLE_REFRESH)) == (CYCLE_BITPLANE | CYCLE_SPRITE)) {
 			int num = r->sprdat & 7;
 			struct sprite *s = &spr[num];
 			int bpl = r->bpldat & 7;
@@ -12227,9 +12227,17 @@ static void handle_rga_out(void)
 		last_rga_cycle = get_cycles();
 
 		if (r->type & (CYCLE_REFRESH | CYCLE_STROBE)) {
-			*r->p += ref_ras_add;
-			*r->p &= refmask;
-			refptr = *r->p;
+			if (r->type & CYCLE_BITPLANE) {
+				*r->p += ref_ras_add | r->bplmod;
+				*r->p &= refmask;
+				r->pv = *r->p;
+			} else {
+				*r->p += ref_ras_add;
+				*r->p &= refmask;
+			}
+			if (&refptr != r->p) {
+				refptr = *r->p;
+			}
 			disinc = true;
 #ifdef DEBUGGER
 			if (debug_dma) {
@@ -12348,7 +12356,9 @@ static void handle_rga_out(void)
 		} else if (r->type == CYCLE_SPRITE) {
 			int num = r->sprdat & 7;
 			struct sprite *s = &spr[num];
-			addmodfm(&r->pv, sprite_width / 8, 0, fetchmode_fmode_spr);
+			if (!disinc) {
+				addmodfm(&r->pv, sprite_width / 8, 0, fetchmode_fmode_spr);
+			}
 			s->pt = r->pv;
 		}
 
@@ -12403,7 +12413,9 @@ static void handle_rga_out(void)
 
 		} else if (r->type & CYCLE_BITPLANE) {
 			int num = r->bpldat & 7;
-			addmodfm(&r->pv, fetchmode_bytes, r->bplmod, fetchmode_fmode_bpl);
+			if (!disinc) {
+				addmodfm(&r->pv, fetchmode_bytes, r->bplmod, fetchmode_fmode_bpl);
+			}
 			bplpt[num] = r->pv;
 
 			if (r->type & CYCLE_SPRITE) {
