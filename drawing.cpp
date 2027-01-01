@@ -6847,10 +6847,12 @@ bool denise_get_hbstate(bool clear)
 	return v;
 }
 
-bool denise_get_hboffsets(int *hbs, int *hbe, int *hblen, int *total)
+bool denise_get_hboffsets(int *hbs, int *hbe, int *hblen, int *total, bool defaults)
 {
-	if (denise_afterreset) {
+	if (denise_afterreset || defaults) {
 		// hardwired defaults (hardcoded to allow correct positioning immediate after reset)
+		// Used also if ERSY=1 without genlock to prevent unnecessary extreme
+		// mode and back jump during KS genlock detection.
 		if (!exthblanken) {
 			int t = 1816;
 			if (!ecs_denise) {
