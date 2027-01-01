@@ -258,10 +258,11 @@ static int screenshot_prepare(int monid, int imagemode, struct vidbuffer *vb, bo
 		int ymult = screenshot_ymult;
 
 		for (int y = 0; y < screenshot_height && y < height; y++) {
-			uae_u8 *s, *d;
+			uae_u8 *s, *d, *send;
 			dst -= dpitch;
 			d = dst;
 			s = src;
+			send = src + width * sbpx;
 			if (xoffset > 0) {
 				d += xoffset * dbpx;
 			} else if (xoffset2 > 0) {
@@ -271,21 +272,30 @@ static int screenshot_prepare(int monid, int imagemode, struct vidbuffer *vb, bo
 				int xx = x * screenshot_xmult;
 				if (bits <= 8) {
 					uae_u8 *d2 = d;
+					uae_u8 *d2end = dst + width * dbpx;
 					for (int y2 = 0; y2 < ymult; y2++) {
 						for (int x2 = 0; x2 < xmult; x2++) {
-							d2[xx + x2] = s[x];
+							if (d2 + xx + x2 < d2end) {
+								d2[xx + x2] = s < send ? s[x] : 0;
+							}
 						}
 						d2 += dpitch2;
+						d2end += dpitch2;
 					}
 				} else {
 					int shift;
 					uae_u32 v = 0;
 					uae_u32 v2, v2a, v2b, v2c, v2d;
 
-					if (bits == 16)
-						v = ((uae_u16*)s)[x];
-					else if (bits == 32)
-						v = ((uae_u32*)s)[x];
+					if (bits == 16) {
+						if (s + 1 < send) {
+							v = ((uae_u16*)s)[x];
+						}
+					} else if (bits == 32) {
+						if (s + 3 < send) {
+							v = ((uae_u32*)s)[x];
+						}
+					}
 
 					shift = 8 - rgb_bb2;
 					v2 = (v >> rgb_bs2) & ((1 << rgb_bb2) - 1);
@@ -318,20 +328,26 @@ static int screenshot_prepare(int monid, int imagemode, struct vidbuffer *vb, bo
 					}
 
 					uae_u8 *d2 = d;
+					uae_u8 *d2end = dst + width * dbpx;
 					for (int y2 = 0; y2 < ymult; y2++) {
 						for (int x2 = 0; x2 < xmult; x2++) {
 							if (depth == 32) {
-								d2[(xx + x2) * 4 + 0] = v2a;
-								d2[(xx + x2) * 4 + 1] = v2b;
-								d2[(xx + x2) * 4 + 2] = v2c;
-								d2[(xx + x2) * 4 + 3] = v2d;
+								if (d2 + (xx + x2) * 4 + 3 < d2end) {
+									d2[(xx + x2) * 4 + 0] = v2a;
+									d2[(xx + x2) * 4 + 1] = v2b;
+									d2[(xx + x2) * 4 + 2] = v2c;
+									d2[(xx + x2) * 4 + 3] = v2d;
+								}
 							} else {
-								d2[(xx + x2) * 3 + 0] = v2a;
-								d2[(xx + x2) * 3 + 1] = v2b;
-								d2[(xx + x2) * 3 + 2] = v2c;
+								if (d2 + (xx + x2) * 3 + 2 < d2end) {
+									d2[(xx + x2) * 3 + 0] = v2a;
+									d2[(xx + x2) * 3 + 1] = v2b;
+									d2[(xx + x2) * 3 + 2] = v2c;
+								}
 							}
 						}
 						d2 += dpitch2;
+						d2end += dpitch2;
 					}
 				}
 			}
