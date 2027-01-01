@@ -269,6 +269,7 @@ static bool nosignal_trigger;
 static bool nosignal_first;
 static int nosignal_trigger_warned;
 static bool syncs_stopped;
+static evt_t syncs_stopped_start;
 int display_reset;
 static bool initial_frame;
 static int custom_fastmode_exit;
@@ -2014,7 +2015,7 @@ static void init_beamcon0(void)
 	if (currprefs.cs_hvcsync < HVSYNC_SYNCPOS && currprefs.gfx_overscanmode < OVERSCANMODE_EXTREME) {
 		int total = 0, len = 0;
 		// get hblank start and end (relative to HSYNC start)
-		denise_get_hboffsets(&hbs, &hbe, &len, &total);
+		denise_get_hboffsets(&hbs, &hbe, &len, &total, syncs_stopped_start < get_cck_cycles() + 70000);
 		denise_get_hbstate(true);
 		// convert to lores pixels
 		hbs /= 4;
@@ -2442,6 +2443,7 @@ static void setsyncstoppos(void)
 static void setsyncstopped(void)
 {
 	syncs_stopped = true;
+	syncs_stopped_start = get_cck_cycles();
 	setsyncstoppos();
 	resetfulllinestate();
 }
@@ -6865,6 +6867,7 @@ void custom_reset(bool hardreset, bool keyboardreset)
 	prev_strobe = 0x3c;
 	dmal_next = false;
 	syncs_stopped = false;
+	syncs_stopped_start = 0;
 
 	bool ntsc = currprefs.ntscmode;
 
