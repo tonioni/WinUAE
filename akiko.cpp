@@ -304,107 +304,64 @@ static uae_u32 akiko_nvram_read (int offset)
 	return v;
 }
 
-/* CD32 Chunky to Planar hardware emulation
+/* CD32 Chunky to Planar / Planar to Chunky hardware emulation
 * Akiko addresses used:
-* 0xb80038-0xb8003b
+* 0xb80038-0xb8003b	read/write: chunky to planar
+* 0xb8003c-0xb8003f	write only: planar to chunky (undocumented)
+*
+* Both are the same 8 longword recirculating register, verified on a real CD32
+* (Carlo Pastore, OKIKA/SONDA 32, December 2026):
+* - write B80038: register shifts by one longword, new longword enters last.
+* - read B80038: bit 0 of each of the 32 bytes = one plane longword, then every
+*   byte rotates right by one bit. 8 reads leave the register unchanged.
+* - write B8003C: one plane longword enters sideways. Bits 4*n+g (n=0-7, g=0-3)
+*   become one new byte at the start of byte group g, 8 bytes each.
+*   8 plane writes (plane 0 first) + 8 reads of B80038 = 32 chunky pixels,
+*   horizontally mirrored.
+* - byte and word writes are duplicated on all 32 data bits.
 */
 
 static uae_u32 akiko_buffer[8];
-static int akiko_read_offset, akiko_write_offset;
-static uae_u32 akiko_result[8];
+static int akiko_read_offset, akiko_write_offset; /* only for state file compatibility */
 
-#if 0
-static void akiko_c2p_do (void)
+static bool akiko_c2p_addr(uaecptr addr)
 {
-	int i;
-
-	for (i = 0; i < 8; i++)
-		akiko_result[i] = 0;
-	/* FIXME: better c2p algoritm than this piece of crap.... */
-	for (i = 0; i < 8 * 32; i++) {
-		if (akiko_buffer[7 - (i >> 5)] & (1 << (i & 31)))
-			akiko_result[i & 7] |= 1 << (i >> 3);
-	}
+	return currprefs.cs_cd32c2p && (addr & 0x38) == 0x38;
 }
-#else
-/* Optimised Chunky-to-Planar algorithm by Mequa */
-static uae_u32 akiko_precalc_shift[32];
-static uae_u32 akiko_precalc_bytenum[32][8];
-static void akiko_c2p_precalculate(void)
+
+static void akiko_c2p_put(uaecptr addr, uae_u32 v)
 {
-	uae_u32 i, j;
-	for (i = 0; i < 32; i++) {
-		akiko_precalc_shift[i] = 1 << i;
-		for (j = 0; j < 8; j++) {
-			akiko_precalc_bytenum[i][j] = (i >> 3) + ((7 - j) << 2);
+	if (addr & 4) {
+		/* planar to chunky */
+		for (int g = 0; g < 4; g++) {
+			uae_u32 px = 0;
+			for (int b = 0; b < 8; b++) {
+				px |= ((v >> (4 * b + g)) & 1) << b;
+			}
+			akiko_buffer[g * 2 + 1] = (akiko_buffer[g * 2 + 1] >> 8) | (akiko_buffer[g * 2 + 0] << 24);
+			akiko_buffer[g * 2 + 0] = (akiko_buffer[g * 2 + 0] >> 8) | (px << 24);
 		}
+	} else {
+		/* chunky to planar */
+		for (int i = 0; i < 7; i++) {
+			akiko_buffer[i] = akiko_buffer[i + 1];
+		}
+		akiko_buffer[7] = v;
 	}
 }
 
-static void akiko_c2p_do(void)
+static uae_u32 akiko_c2p_get(uaecptr addr)
 {
-	int i;
+	uae_u32 v = 0;
 
-	for (i = 0; i < 8; i++) {
-		akiko_result[i]    =  (((akiko_buffer[0] & akiko_precalc_shift[i])    != 0) << (akiko_precalc_bytenum[i][0])   )
-				    	   |  (((akiko_buffer[1] & akiko_precalc_shift[i])    != 0) << (akiko_precalc_bytenum[i][1])   )
-				    	   |  (((akiko_buffer[2] & akiko_precalc_shift[i])    != 0) << (akiko_precalc_bytenum[i][2])   )
-				    	   |  (((akiko_buffer[3] & akiko_precalc_shift[i])    != 0) << (akiko_precalc_bytenum[i][3])   )
-				    	   |  (((akiko_buffer[4] & akiko_precalc_shift[i])    != 0) << (akiko_precalc_bytenum[i][4])   )
-				    	   |  (((akiko_buffer[5] & akiko_precalc_shift[i])    != 0) << (akiko_precalc_bytenum[i][5])   )
-				    	   |  (((akiko_buffer[6] & akiko_precalc_shift[i])    != 0) << (akiko_precalc_bytenum[i][6])   )
-				    	   |  (((akiko_buffer[7] & akiko_precalc_shift[i])    != 0) << (akiko_precalc_bytenum[i][7])   )
-						   |  (((akiko_buffer[0] & akiko_precalc_shift[i+8])  != 0) << (akiko_precalc_bytenum[i+8][0]) )
-				    	   |  (((akiko_buffer[1] & akiko_precalc_shift[i+8])  != 0) << (akiko_precalc_bytenum[i+8][1]) )
-				    	   |  (((akiko_buffer[2] & akiko_precalc_shift[i+8])  != 0) << (akiko_precalc_bytenum[i+8][2]) )
-				    	   |  (((akiko_buffer[3] & akiko_precalc_shift[i+8])  != 0) << (akiko_precalc_bytenum[i+8][3]) )
-				    	   |  (((akiko_buffer[4] & akiko_precalc_shift[i+8])  != 0) << (akiko_precalc_bytenum[i+8][4]) )
-				    	   |  (((akiko_buffer[5] & akiko_precalc_shift[i+8])  != 0) << (akiko_precalc_bytenum[i+8][5]) )
-				    	   |  (((akiko_buffer[6] & akiko_precalc_shift[i+8])  != 0) << (akiko_precalc_bytenum[i+8][6]) )
-				    	   |  (((akiko_buffer[7] & akiko_precalc_shift[i+8])  != 0) << (akiko_precalc_bytenum[i+8][7]) )
-						   |  (((akiko_buffer[0] & akiko_precalc_shift[i+16]) != 0) << (akiko_precalc_bytenum[i+16][0]))
-				    	   |  (((akiko_buffer[1] & akiko_precalc_shift[i+16]) != 0) << (akiko_precalc_bytenum[i+16][1]))
-				    	   |  (((akiko_buffer[2] & akiko_precalc_shift[i+16]) != 0) << (akiko_precalc_bytenum[i+16][2]))
-				    	   |  (((akiko_buffer[3] & akiko_precalc_shift[i+16]) != 0) << (akiko_precalc_bytenum[i+16][3]))
-				    	   |  (((akiko_buffer[4] & akiko_precalc_shift[i+16]) != 0) << (akiko_precalc_bytenum[i+16][4]))
-				    	   |  (((akiko_buffer[5] & akiko_precalc_shift[i+16]) != 0) << (akiko_precalc_bytenum[i+16][5]))
-				    	   |  (((akiko_buffer[6] & akiko_precalc_shift[i+16]) != 0) << (akiko_precalc_bytenum[i+16][6]))
-				    	   |  (((akiko_buffer[7] & akiko_precalc_shift[i+16]) != 0) << (akiko_precalc_bytenum[i+16][7]))
-						   |  (((akiko_buffer[0] & akiko_precalc_shift[i+24]) != 0) << (akiko_precalc_bytenum[i+24][0]))
-				    	   |  (((akiko_buffer[1] & akiko_precalc_shift[i+24]) != 0) << (akiko_precalc_bytenum[i+24][1]))
-				    	   |  (((akiko_buffer[2] & akiko_precalc_shift[i+24]) != 0) << (akiko_precalc_bytenum[i+24][2]))
-				    	   |  (((akiko_buffer[3] & akiko_precalc_shift[i+24]) != 0) << (akiko_precalc_bytenum[i+24][3]))
-				    	   |  (((akiko_buffer[4] & akiko_precalc_shift[i+24]) != 0) << (akiko_precalc_bytenum[i+24][4]))
-				    	   |  (((akiko_buffer[5] & akiko_precalc_shift[i+24]) != 0) << (akiko_precalc_bytenum[i+24][5]))
-				    	   |  (((akiko_buffer[6] & akiko_precalc_shift[i+24]) != 0) << (akiko_precalc_bytenum[i+24][6]))
-				    	   |  (((akiko_buffer[7] & akiko_precalc_shift[i+24]) != 0) << (akiko_precalc_bytenum[i+24][7]));
+	if (addr & 4)
+		return 0; /* write only */
+	for (int i = 0; i < 8; i++) {
+		uae_u32 b = akiko_buffer[i];
+		v = (v << 4) | ((b >> 21) & 8) | ((b >> 14) & 4) | ((b >> 7) & 2) | (b & 1);
+		akiko_buffer[i] = ((b >> 1) & 0x7f7f7f7f) | ((b & 0x01010101) << 7);
 	}
-}
-#endif
-
-static void akiko_c2p_write(int offset, uae_u32 v)
-{
-	if (offset == 3)
-		akiko_buffer[akiko_write_offset] = 0;
-	akiko_buffer[akiko_write_offset] |= v << ( 8 * (3 - offset));
-	if (offset == 0) {
-		akiko_write_offset++;
-		akiko_write_offset &= 7;
-	}
-	akiko_read_offset = -1;
-}
-
-static uae_u32 akiko_c2p_read(int offset)
-{
-	uae_u32 v;
-
-	if (akiko_read_offset < 0) {
-		akiko_c2p_do();
-		akiko_read_offset = 0;
-	}
-	akiko_write_offset = 0;
-	v = akiko_result[akiko_read_offset];
-	return v >> (8 * (3 - offset));
+	return v;
 }
 
 /* CD32 CDROM hardware emulation
@@ -1707,14 +1664,6 @@ static uae_u32 akiko_bget2 (uaecptr addr, int msg)
 		if (currprefs.cs_cd32nvram)
 			v =  akiko_nvram_read (addr - 0x30);
 		return v;
-		/* C2P */
-	case 0x38:
-	case 0x39:
-	case 0x3a:
-	case 0x3b:
-		if (currprefs.cs_cd32c2p)
-			v = akiko_c2p_read (addr - 0x38);
-		return v;
 	}
 
 	if (!currprefs.cs_cd32cd)
@@ -1821,22 +1770,15 @@ static uae_u32 akiko_bget2 (uaecptr addr, int msg)
 	return v;
 }
 
-static void check_read_c2p(uaecptr addr)
-{
-	if (addr < 0x38 || addr >= 0x3c)
-		return;
-	akiko_read_offset++;
-	akiko_read_offset &= 7;
-}
-
 static uae_u32 REGPARAM2 akiko_bget (uaecptr addr)
 {
 	uae_u8 v;
 	addr &= 0xffff;
 	if (addr >= 0x8000)
 		return 0;
+	if (akiko_c2p_addr(addr))
+		return (akiko_c2p_get(addr) >> (8 * (3 - (addr & 3)))) & 0xff;
 	v = akiko_bget2 (addr, 1);
-	check_read_c2p(addr);
 	return v;
 }
 
@@ -1846,9 +1788,10 @@ static uae_u32 REGPARAM2 akiko_wget (uaecptr addr)
 	addr &= 0xffff;
 	if (addr >= 0x8000)
 		return 0;
+	if (akiko_c2p_addr(addr))
+		return (akiko_c2p_get(addr) >> ((addr & 2) ? 0 : 16)) & 0xffff;
 	v = akiko_bget2 (addr + 1, 0);
 	v |= akiko_bget2 (addr + 0, 0) << 8;
-	check_read_c2p(addr);
 	if (addr < 0x30 && AKIKO_DEBUG_IO) {
 		if (log_cd32 > 1)
 			write_log (_T("akiko_wget %08X: %08X %04X\n"), M68K_GETPC, addr, v & 0xffff);
@@ -1863,11 +1806,12 @@ static uae_u32 REGPARAM2 akiko_lget (uaecptr addr)
 	addr &= 0xffff;
 	if (addr >= 0x8000)
 		return 0;
+	if (akiko_c2p_addr(addr))
+		return akiko_c2p_get(addr);
 	v = akiko_bget2 (addr + 3, 0);
 	v |= akiko_bget2 (addr + 2, 0) << 8;
 	v |= akiko_bget2 (addr + 1, 0) << 16;
 	v |= akiko_bget2 (addr + 0, 0) << 24;
-	check_read_c2p(addr);
 	if (addr < 0x30 && (addr != 4 && addr != 8) && AKIKO_DEBUG_IO) {
 		if (log_cd32 > 1)
 			write_log (_T("akiko_lget %08X: %08X %08X\n"), M68K_GETPC, addr, v);
@@ -1897,13 +1841,6 @@ static void akiko_bput2 (uaecptr addr, uae_u32 v, int msg)
 			akiko_nvram_write (addr - 0x30, v);
 		return;
 
-	case 0x38:
-	case 0x39:
-	case 0x3a:
-	case 0x3b:
-		if (currprefs.cs_cd32c2p)
-			akiko_c2p_write (addr - 0x38, v);
-		return;
 	}
 
 	if (!currprefs.cs_cd32cd)
@@ -2015,6 +1952,10 @@ static void REGPARAM2 akiko_bput (uaecptr addr, uae_u32 v)
 	addr &= 0xffff;
 	if (addr >= 0x8000)
 		return;
+	if (akiko_c2p_addr(addr)) {
+		akiko_c2p_put(addr, (v & 0xff) * 0x01010101u);
+		return;
+	}
 	akiko_bput2 (addr, v, 1);
 }
 
@@ -2023,6 +1964,10 @@ static void REGPARAM2 akiko_wput (uaecptr addr, uae_u32 v)
 	addr &= 0xffff;
 	if (addr >= 0x8000)
 		return;
+	if (akiko_c2p_addr(addr)) {
+		akiko_c2p_put(addr, (v & 0xffff) * 0x00010001u);
+		return;
+	}
 	if((addr < 0x30 && AKIKO_DEBUG_IO)) {
 		if (log_cd32 > 1)
 			write_log (_T("akiko_wput %08X: %08X=%04X\n"), M68K_GETPC, addr, v & 0xffff);
@@ -2036,6 +1981,10 @@ static void REGPARAM2 akiko_lput (uaecptr addr, uae_u32 v)
 	addr &= 0xffff;
 	if (addr >= 0x8000)
 		return;
+	if (akiko_c2p_addr(addr)) {
+		akiko_c2p_put(addr, v);
+		return;
+	}
 	if(addr < 0x30 && AKIKO_DEBUG_IO) {
 		if (log_cd32 > 1)
 			write_log (_T("akiko_lput %08X: %08X=%08X\n"), M68K_GETPC, addr, v);
@@ -2122,7 +2071,6 @@ static void akiko_reset(int hardreset)
 	cdaudiostop_do();
 	nvram_read();
 	eeprom_reset(cd32_eeprom);
-	akiko_c2p_precalculate();
 
 	cdrom_speed = 1;
 	cdrom_current_sector = -1;
@@ -2316,7 +2264,6 @@ void restore_akiko_finish (void)
 	if (currprefs.cs_cd32cd) {
 		get_cdrom_toc();
 	}
-	akiko_c2p_do();
 }
 
 void restore_akiko_final(void)
