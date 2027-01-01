@@ -7332,6 +7332,9 @@ static void lts_unaligned_ecs(int cnt, int cnt_next, int h)
 	if (cnt == denise_hstop_lores) {
 		do_hstop_ecs(cnt);
 	}
+	if (!exthblankon_ecs && cnt_next == denise_strlong_lores) {
+		copy_strlong();
+	}
 	if (cnt == 0x40) { // BURST signal activation
 		burst_enable();
 	}
