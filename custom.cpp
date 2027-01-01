@@ -3568,13 +3568,14 @@ static void BEAMCON0(uae_u16 v)
 	if (ecs_agnus) {
 		bool beamcon0_changed = false;
 		if (v != new_beamcon0) {
+			uae_u16 changed = new_beamcon0 ^ v;
 			new_beamcon0 = v;
 			write_log(_T("BEAMCON0 = %04X, PC=%08X\n"), v, M68K_GETPC);
 			// not LPENDIS, LOLDIS, PAL, BLANKEN, SYNC INVERT
 			if (v & ~(BEAMCON0_LPENDIS | BEAMCON0_LOLDIS | BEAMCON0_PAL | BEAMCON0_BLANKEN | BEAMCON0_CSYTRUE | BEAMCON0_VSYTRUE | BEAMCON0_HSYTRUE)) {
 				dumpsync();
 			}
-			beamcon0_changed = true;
+			beamcon0_changed = (changed & ~(BEAMCON0_HARDDIS | BEAMCON0_LPENDIS)) != 0;
 			beamcon0_saved = v;
 			check_harddis();
 			update_agnus_vb();
