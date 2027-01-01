@@ -2015,7 +2015,7 @@ static void init_beamcon0(void)
 	if (currprefs.cs_hvcsync < HVSYNC_SYNCPOS && currprefs.gfx_overscanmode < OVERSCANMODE_EXTREME) {
 		int total = 0, len = 0;
 		// get hblank start and end (relative to HSYNC start)
-		denise_get_hboffsets(&hbs, &hbe, &len, &total, syncs_stopped_start < get_cck_cycles() + 70000);
+		denise_get_hboffsets(&hbs, &hbe, &len, &total, syncs_stopped_start > get_cck_cycles());
 		denise_get_hbstate(true);
 		// convert to lores pixels
 		hbs /= 4;
@@ -2443,7 +2443,7 @@ static void setsyncstoppos(void)
 static void setsyncstopped(void)
 {
 	syncs_stopped = true;
-	syncs_stopped_start = get_cck_cycles();
+	syncs_stopped_start = get_cck_cycles() + 70000;
 	setsyncstoppos();
 	resetfulllinestate();
 }
