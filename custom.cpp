@@ -2557,7 +2557,8 @@ static uae_u16 VPOSR(void)
 		if (currprefs.chipmem_size > 1024 * 1024 && (currprefs.chipset_mask & CSMASK_ECS_AGNUS))
 			csbit |= 0x2100;
 #endif
-		if (currprefs.ntscmode) {
+		if (currprefs.ntscmode && !agnusa1000) {
+			// A1000 NTSC Agnus only contains LOF bit, all other bits are cleared.
 			csbit |= 0x1000;
 		}
 	}
