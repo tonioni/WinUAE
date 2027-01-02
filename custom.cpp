@@ -2443,7 +2443,8 @@ static void setsyncstoppos(void)
 static void setsyncstopped(void)
 {
 	syncs_stopped = true;
-	syncs_stopped_start = get_cck_cycles() + 70000;
+	// Delay that is over 1 frame. Exact value is not important.
+	syncs_stopped_start = get_cck_cycles() + (313 * 227 * 3) / 2;
 	setsyncstoppos();
 	resetfulllinestate();
 }
