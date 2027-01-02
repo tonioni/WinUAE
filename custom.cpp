@@ -3582,6 +3582,8 @@ static void BEAMCON0(uae_u16 v)
 		}
 		if (beamcon0_changed) {
 			init_beamcon0();
+		} else {
+			beamcon0 = new_beamcon0;
 		}
 		need_vdiw_check = true;
 	}
