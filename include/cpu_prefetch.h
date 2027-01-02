@@ -80,11 +80,25 @@ STATIC_INLINE void do_cycles_ce020_internal(int clocks)
 	x_do_cycles (cycs);
 }
 
-STATIC_INLINE void do_cycles_020_internal(int clocks)
+// Charge the internal integer multiply and divide clocks.
+STATIC_INLINE void do_cycles_020_internal( int clocks )
 {
-	if (currprefs.m68k_speed < 0)
+	if ( currprefs.m68k_speed < 0 )
+	{
 		return;
-	x_do_cycles(clocks * cpucycleunit);
+	}
+	int unit = cpucycleunit;
+	if ( currprefs.cpu_model >= 68040 && currprefs.cpu_clock_multiplier >= 256 )
+	{
+		// The legacy 040/060 multiplier halves cpucycleunit. Use the same
+		// processor clock as an equivalent explicit frequency for MUL/DIV.
+		unit = CYCLE_UNIT / (currprefs.cpu_clock_multiplier >> 8);
+		if ( unit < 1 )
+		{
+			unit = 1;
+		}
+	}
+	x_do_cycles( clocks * unit );
 }
 
 STATIC_INLINE void do_cycles_ce020_mem (int clocks, uae_u32 val)
