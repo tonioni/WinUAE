@@ -633,43 +633,413 @@ static void lts_ecs_kehb_ihires_dlores_b1_filtered_genlock(int cnt, int draw_end
 }
 static void lts_ecs_n_ishres_dlores_b1_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_n_ishres_dlores_b1_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_dpf_ishres_dlores_b1_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_dpf_ishres_dlores_b1_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_ehb_ishres_dlores_b1_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_ehb_ishres_dlores_b1_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_ham_ishres_dlores_b1_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_ham_ishres_dlores_b1_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_kehb_ishres_dlores_b1_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_kehb_ishres_dlores_b1_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_n_ilores_dhires_b1_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
@@ -3017,43 +3387,453 @@ static void lts_ecs_kehb_ihires_dlores_b2_filtered_genlock(int cnt, int draw_end
 }
 static void lts_ecs_n_ishres_dlores_b2_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_n_ishres_dlores_b2_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_dpf_ishres_dlores_b2_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_dpf_ishres_dlores_b2_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_ehb_ishres_dlores_b2_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_ehb_ishres_dlores_b2_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_ham_ishres_dlores_b2_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_ham_ishres_dlores_b2_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_kehb_ishres_dlores_b2_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_kehb_ishres_dlores_b2_filtered_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {
-	lts_null();
+	uae_u8 *cp = *cpp;
+	uae_u8 *cp2 = *cp2p;
+	uae_u32 *acolors = (uae_u32*)ls->linecolorstate;
+	uae_u16 *colors_ocs = (uae_u16*)(ls->linecolorstate + 256 * sizeof(uae_u32));
+	uae_u8 gpix = get_genlock_transparency_border_fast(ls->bplcon3);
+	while (cnt < draw_end) {
+		bool bpl = false;
+		if (cnt < bpl1dat_trigger_offset || cnt < hbstop_offset || cnt < hstrt_offset || cnt >= hstop_offset) {
+			if (cnt < hbstop_offset) {
+				buf1++;
+				buf2++;
+				gbuf++;
+			} else {
+				*buf1++ = bgcolor;
+				*buf2++ = bgcolor;
+				*gbuf++ = gpix;
+			}
+		} else {
+			bpl = true;
+			uae_u8 c0 = *cp++;
+			uae_u8 c1 = *cp++;
+			uae_u8 c2 = *cp++;
+			uae_u8 c3 = *cp++;
+			cp += 4;
+			uae_u32 dpix_val0, dpix_val1, dpix_val2, dpix_val3;
+			uae_u8 gpix0, gpix1, gpix2, gpix3;
+			do_shres_pix_fast_genlock(c0, c1, c2, c3, &dpix_val0, &dpix_val1, &dpix_val2, &dpix_val3, &gpix0, &gpix1, &gpix2, &gpix3);
+			dpix_val0 = filter_pixel(dpix_val0, dpix_val1);
+			gpix0 = filter_pixel_genlock(gpix0, gpix1);
+			dpix_val2 = filter_pixel(dpix_val2, dpix_val3);
+			gpix2 = filter_pixel_genlock(gpix2, gpix3);
+			*buf1++ = dpix_val0;
+			*buf1++ = dpix_val2;
+			*buf2++ = dpix_val0;
+			*buf2++ = dpix_val2;
+			*gbuf++ = gpix0;
+		}
+		if (cnt >= bpl1dat_trigger_offset && !bpl) {
+			cp += cpaddv;
+		}
+		cnt += bufaddv;
+	}
+	*cpp = cp;
+	*cp2p = cp2;
 }
 static void lts_ecs_n_ilores_dhires_b2_genlock(int cnt, int draw_end, int hbstrt_offset, int hbstop_offset, int hstrt_offset, int hstop_offset,int bpl1dat_trigger_offset, int planes, uae_u32 bgcolor, uae_u8 **cpp, uae_u8 **cp2p, int cpaddv, int *cpadds, int bufaddv, struct linestate *ls)
 {

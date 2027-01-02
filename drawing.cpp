@@ -6,7 +6,7 @@
 *
 * Copyright 1995-2000 Bernd Schmidt
 * Copyright 1995 Alessandro Bissacco
-* Copyright 2000-2026 Toni Wilen
+* Copyright 2000-2027 Toni Wilen
 * 
 * Complete rewrite 2024-2025
 */
@@ -132,27 +132,28 @@ static void draw_denise_line(int gfx_ypos, nln_how how, uae_u32 linecnt, int sta
 
 static void matchsprites2(int cnt);
 static void matchsprites2_aga(int cnt);
+static uae_u32 matchsprites2_aga_slow(int cnt, int xadd);
 static void sprwrite(int reg, uae_u16 v);
-static void sprwrite_64(int reg, uae_u64 v);
+static void sprwrite_64_full(int reg, uae_u64 v);
+static void sprwrite_64_next(int reg, uae_u64 v);
+static void sprwrite_64_early(int reg, uae_u64 v);
 // 0 = SPRxPOS/CTL, 1 = SPRxDATx
 static int spr_unalign_reg[2];
 static uae_u16 spr_unalign_val[2];
 static uae_u64 spr_unalign_val64[2];
+static int spr_unalign_arms;
 static void set_strlong(void);
 
 static void flush_sprite_writes(void)
 {
 	if (spr_unalign_reg[0]) {
-		sprwrite(spr_unalign_reg[0] - 0x140, spr_unalign_val[0]);
-		spr_unalign_reg[0] = 0;
-	}
-	if (spr_unalign_reg[1]) {
-		if (aga_mode) {
-			sprwrite_64(spr_unalign_reg[1] - 0x140, spr_unalign_val64[1]);
+		int sreg = spr_unalign_reg[0] - 0x140;
+		if (aga_mode && (sreg & 4)) {
+			sprwrite_64_full(sreg, spr_unalign_val64[0]);
 		} else {
-			sprwrite(spr_unalign_reg[1] - 0x140, spr_unalign_val[1]);
+			sprwrite(sreg, spr_unalign_val[0]);
 		}
-		spr_unalign_reg[1] = 0;
+		spr_unalign_reg[0] = 0;
 	}
 }
 
@@ -503,7 +504,8 @@ static bool denise_lol_shift_enable;
 static int decode_specials, decode_specials_debug;
 static int *dpf_lookup, *dpf_lookup_no;
 static int denise_sprres, denise_spr_add, denise_spr_shiftsize;
-static int denise_xposmask, denise_xposmask_lores, denise_xposmask_mask_lores;
+static int denise_sprite_larger_than_hresolution;
+static int denise_xposmask, denise_xposmask3, denise_xposmask_lores, denise_xposmask_mask_lores;
 static uae_u16 clxcon, clxcon2;
 static int clxcon_bpl_enable_o, clxcon_bpl_match_o;
 static int clxcon_bpl_enable, clxcon_bpl_match;
@@ -535,18 +537,18 @@ struct denise_spr
 	uae_u16 pos, ctl;
 	uae_u16 dataa, datab;
 	uae_u64 dataa64, datab64;
-	uae_u64 dataa64_delayed, datab64_delayed;
-	int xpos, xpos_lores;
-	int armed, armeds;
+	int xpos, xpos_lores, xpos_lores4, xpos_h10;
+	bool armed, armeds;
 	uae_u16 dataas, databs;
 	uae_u64 dataas64, databs64;
 	bool attached;
-	bool shiftercopydone;
 	int shift;
 	int pix;
+	int shiftbits, ctl_count, load_count;
 };
 static struct denise_spr dspr[MAX_SPRITES];
 static struct denise_spr *dprspt[MAX_SPRITES + 1], *dprspts[MAX_SPRITES + 1];
+static struct denise_spr *denise_sprite_last_disarmed;
 static int denise_spr_nr_armed, denise_spr_nr_armeds;
 static int sprite_lts_selected;
 static uae_u16 bplcoltable[256];
@@ -2753,35 +2755,35 @@ static void spr_nearest(void)
 	int min = 0x7fffffff;
 	int cnt1 = denise_hcounter_new;
 	int cnt2 = denise_hcounter;
-	for (int i = 0; i < MAX_SPRITES; i++) {
-		struct denise_spr *s = &dspr[i];
-		if (s->armed) {
-			if (denise_xposmask_mask_lores) {
-				int diff = (s->xpos_lores & denise_xposmask_lores) - cnt1;
-				if (diff < 0) {
-					diff = (s->xpos_lores | denise_xposmask_mask_lores) - cnt1;
-				}
-				if (diff < min && diff >= 0) {
-					min = diff;
-				}
-				diff = (s->xpos_lores & denise_xposmask_lores) - cnt2;
-				if (diff < 0) {
-					diff = (s->xpos_lores | denise_xposmask_mask_lores) - cnt2;
-				}
-				if (diff < min && diff >= 0) {
-					min = diff;
-				}
-			} else {
-				int diff = s->xpos_lores - cnt1;
-				if (diff < min && diff >= 0) {
-					min = diff;
-				}
-				diff = s->xpos_lores - cnt2;
-				if (diff < min && diff >= 0) {
-					min = diff;
-				}
+	int sidx = 0;
+	while (dprspt[sidx]) {
+		struct denise_spr *s = dprspt[sidx];
+		if (denise_xposmask_mask_lores) {
+			int diff = (s->xpos_lores & denise_xposmask_lores) - cnt1;
+			if (diff < 0) {
+				diff = (s->xpos_lores | denise_xposmask_mask_lores) - cnt1;
+			}
+			if (diff < min && diff >= 0) {
+				min = diff;
+			}
+			diff = (s->xpos_lores & denise_xposmask_lores) - cnt2;
+			if (diff < 0) {
+				diff = (s->xpos_lores | denise_xposmask_mask_lores) - cnt2;
+			}
+			if (diff < min && diff >= 0) {
+				min = diff;
+			}
+		} else {
+			int diff = s->xpos_lores - cnt1;
+			if (diff < min && diff >= 0) {
+				min = diff;
+			}
+			diff = s->xpos_lores - cnt2;
+			if (diff < min && diff >= 0) {
+				min = diff;
 			}
 		}
+		sidx++;
 	}
 	denise_spr_nearestcnt = min - 2;
 	if (aga_mode && denise_spr_nearestcnt > 0 && denise_spr_nearestcnt < 0x7fffffff) {
@@ -2789,8 +2791,61 @@ static void spr_nearest(void)
 	}
 }
 
+// arm/disarm sprite horizontal match
+static void spr_arms(struct denise_spr *s, bool state)
+{
+	if (state) {
+		if (!s->armeds) {
+			for (int i = 0; i < MAX_SPRITES; i++) {
+				if (dprspts[i] == NULL) {
+					dprspts[i] = s;
+					break;
+				}
+			}
+			denise_spr_nr_armeds++;
+			s->armeds = true;
+			s->pix = 0;
+			s->shift = aga_mode ? 4 >> hresolution : 0;
+			if (denise_ecsshres) {
+				s->shift >>= 1;
+				// ECS Denise: only sprites 0 to 3 have hires horizontal bit.
+				if (s->num >= 4) {
+					s->shift = 0;
+				}
+			}
+			if (!sprite_lts_selected) {
+				select_lts();
+			}
+		}
+	} else {
+		if (s->load_count) {
+			return;
+		}
+		if (s->armeds) {
+			for (int i = 0; i < MAX_SPRITES; i++) {
+				if (dprspts[i] == s) {
+					dprspts[i] = NULL;
+					for (int j = i + 1; j < MAX_SPRITES; j++) {
+						if (!dprspts[j]) {
+							break;
+						}
+						dprspts[j - 1] = dprspts[j];
+						dprspts[j] = NULL;
+					}
+					break;
+				}
+			}
+			denise_spr_nr_armeds--;
+			s->armeds = false;
+			if (sprite_lts_selected && denise_spr_nr_armeds == 0 && !denise_spr_nr_armed) {
+				select_lts();
+			}
+		}
+	}
+}
+
 // arm/disarm sprite
-static void spr_arm(struct denise_spr *s, int state)
+static void spr_arm(struct denise_spr *s, bool state)
 {
 	if (state) {
 		if (!s->armed) {
@@ -2801,13 +2856,15 @@ static void spr_arm(struct denise_spr *s, int state)
 				}
 			}
 			denise_spr_nr_armed++;
-			if (denise_spr_nr_armed == 1 && !sprite_lts_selected) {
+			s->armed = true;
+			if (!sprite_lts_selected) {
 				select_lts();
 			}
-			s->armed = 1;
-			spr_nearest();
 		}
 	} else {
+		if (s->load_count && !s->armeds) {
+			spr_arms(s, true);
+		}
 		for (int i = 0; i < MAX_SPRITES; i++) {
 			if (dprspt[i] == s) {
 				dprspt[i] = NULL;
@@ -2823,76 +2880,16 @@ static void spr_arm(struct denise_spr *s, int state)
 		}
 		if (s->armed) {
 			denise_spr_nr_armed--;
-			if (denise_spr_nr_armed == 0 && denise_spr_nr_armeds == 0 && sprite_lts_selected) {
+			if (sprite_lts_selected && denise_spr_nr_armeds == 0 && !denise_spr_nr_armed) {
 				select_lts();
 			}
-			s->armed = 0;
-			s->shiftercopydone = false;
+			s->armed = false;
+			denise_sprite_last_disarmed = s;
 		}
 	}
 }
 
-// arm/disarm sprite horizontal match
-static void spr_arms(struct denise_spr *s, int state)
-{
-	if (state) {
-		if (!s->armeds) {
-			for (int i = 0; i < MAX_SPRITES; i++) {
-				if (dprspts[i] == NULL) {
-					dprspts[i] = s;
-					break;
-				}
-			}
-			denise_spr_nr_armeds++;
-			s->armeds = 1;
-			// Sprite start always has 1 lores pixel delay
-			s->shift = 1 << RES_SUPERHIRES;
-			if (denise_ecsshres) {
-				s->shift >>= 1;
-				// ECS Denise: only sprites 0 to 3 have hires horizontal bit.
-				if (s->num >= 4) {
-					s->shift = 0;
-				}
-			}
-		}
-	} else {
-		for (int i = 0; i < MAX_SPRITES; i++) {
-			if (dprspts[i] == s) {
-				dprspts[i] = NULL;
-				for (int j = i + 1; j < MAX_SPRITES; j++) {
-					if (!dprspts[j]) {
-						break;
-					}
-					dprspts[j - 1] = dprspts[j];
-					dprspts[j] = NULL;
-				}
-				break;
-			}
-		}
-		if (s->armeds) {
-			denise_spr_nr_armeds--;
-			s->armeds = 0;
-			if (denise_spr_nr_armeds == 0 && sprite_lts_selected && !denise_spr_nr_armed) {
-				select_lts();
-			}
-		}
-	}
-}
-
-static void sprwrite_64_cck_aligned(int reg, uae_u64 v)
-{
-	int num = reg / 8;
-	struct denise_spr *s = &dspr[num];
-
-	if (s->armed && s->xpos_lores == denise_hcounter) {
-		s->dataas64 = s->dataa64_delayed;
-		s->databs64 = s->datab64_delayed;
-		spr_arms(s, 1);
-		s->shiftercopydone = true;
-	}
-}
-
-static void sprwrite_64(int reg, uae_u64 v)
+static void sprwrite_64_full(int reg, uae_u64 v)
 {
 	int num = reg / 8;
 	struct denise_spr *s = &dspr[num];
@@ -2902,38 +2899,57 @@ static void sprwrite_64(int reg, uae_u64 v)
 		s->datab64 = v;
 	} else {
 		s->dataa64 = v;
+		spr_arm(s, true);
 	}
 }
 
-/*
- SPRxDATA and SPRxDATB is moved to shift register when SPRxPOS matches.
-
- When copper writes to SPRxDATx exactly when SPRxPOS matches:
- - If sprite low x bit (SPRCTL bit 0) is not set, shift register copy
-   is done first (previously loaded SPRxDATx value is shown) and then
-   new SPRxDATx gets stored for future use.
- - If sprite low x bit is set, new SPRxDATx is stored, then SPRxPOS
-   matches and value written to SPRxDATx is visible.
-
- - Writing to SPRxPOS when SPRxPOS matches: shift register
-   copy is always done first, then new SPRxPOS value is stored
-   for future use.
-*/
-
-// SPRxDATA write arm happens 0.5 CCK later than SPRxDATA sprite pattern write.
-static void sprwrite_data_arm(int reg, uae_u16 V)
+static void sprwrite_64_next(int reg, uae_u64 v)
 {
 	int num = reg / 8;
 	struct denise_spr *s = &dspr[num];
+	bool second = (reg & 2) != 0;
 
-	if ((reg & (0x02 | 0x04)) == 0x04) {
-		// if same cycle would arm the sprite and match it, match is missed
-		if (!s->armed && (s->xpos & (1 << 2)) && s->xpos - (1 << 2) == (denise_hcounter << 2)) {
-			return;
-		}
-		spr_arm(s, 1);
+	if (second) {
+		s->datab64 &= 0xffffffff00000000ULL;
+		s->datab64 |= v & 0x00000000ffffffffULL;
+	} else {
+		s->dataa64 &= 0xffffffff00000000ULL;
+		s->dataa64 |= v & 0x00000000ffffffffULL;
+		spr_arm(s, true);
 	}
 }
+
+static void sprwrite_64_early(int reg, uae_u64 v)
+{
+	int num = reg / 8;
+	struct denise_spr *s = &dspr[num];
+	bool second = (reg & 2) != 0;
+
+	if (second) {
+		s->datab64 &= 0x00000000ffffffffULL;
+		s->datab64 |= v & 0xffffffff00000000ULL;
+	} else {
+		s->dataa64 &= 0x00000000ffffffffULL;
+		s->dataa64 |= v & 0xffffffff00000000ULL;
+	}
+}
+
+
+/*
+ * SPRxCTL, SPRxPOS, SPRxDATA and SPRxDATB have same register write timing.
+ * OCS/ECS: 0.5 CCK (1 lores pixel) delay. AGA: 0.75 CCK (1.5 lores pixels) delay.
+ * AGA FMODE=3 sprite first 32-bit SPRxDATx transfer delay is 0.5 CCK (1 lores pixel).
+ *
+ * 0.5 CCK (1 lores pixel) since copy flag was set: copy SPRxDATx to shift registers.
+ * If sprite is armed and horizontal position matches horizontal counter: copy flag is set.
+ * 
+ * AGA special case:
+ * SPRxCTL write sets another flag, after 0.5 CCK (1 lores pixel)
+ * low 3 bits of sprite x position is stored.
+ * if low 3 bits match horizontal counter and copy flag is set: copy SPRxDATx to shift registers.
+ * if (low 3 bits >> sprite resolution) match horizontal counter and not copy flag: shift register shifted.
+ * 
+ */
 
 static void sprwrite(int reg, uae_u16 v)
 {
@@ -2942,42 +2958,35 @@ static void sprwrite(int reg, uae_u16 v)
 	bool dat = (reg & 4) != 0;
 	bool second = (reg & 2) != 0;
 
-	// If SPRxDATx is written and sprite X matches and sprite was already armed,
-	// old value matches and shifter copy is done first.
-	// (For example Hybris score board)
-	if (dat && s->armed && s->xpos_lores == denise_hcounter) {
-		s->dataas = s->dataa;
-		s->databs = s->datab;
-		s->dataas64 = s->dataa64;
-		s->databs64 = s->datab64;
-		spr_arms(s, 1);
-		s->shiftercopydone = true;
-	}
-
 	if (dat) {
 		if (second) {
 			s->datab = v;
 			if (!aga_mode) {
 				s->datab64 = v;
-				s->datab64_delayed = v;
 			}
 		} else {
 			s->dataa = v;
 			if (!aga_mode) {
 				s->dataa64 = v;
-				s->dataa64_delayed = v;
 			}
+			spr_arm(s, true);
 		}
 	} else {
 		if (second) {
 			s->ctl = v;
-			spr_arm(s, 0);
+			if (aga_mode) {
+				s->ctl_count = 4;
+				spr_unalign_arms = 1;
+			}
+			spr_arm(s, false);
+
 		} else {
 			s->pos = v;
 		}
 		int sprxp = (s->pos & 0xff) * 2 + (s->ctl & 1);
 		s->xpos_lores = sprxp;
 		sprxp <<= 2;
+		s->xpos_lores4 = sprxp & denise_xposmask;
 		if (aga_mode) {
 			if (s->ctl & 0x10) {
 				sprxp |= 2;
@@ -2992,10 +3001,8 @@ static void sprwrite(int reg, uae_u16 v)
 			}
 		}
 		s->xpos = sprxp;
+		s->xpos_h10 = sprxp & denise_xposmask3;
 		dspr[num & ~1].attached = (dspr[num | 1].ctl & 0x80) != 0;
-		if (s->armed) {
-			spr_nearest();
-		}
 	}
 }
 
@@ -3236,6 +3243,7 @@ static void update_sprres_set(void)
 {
 	denise_spr_add = 1 << hresolution_inv;
 	denise_spr_shiftsize = 1 << (RES_SUPERHIRES - denise_sprres);
+	denise_sprite_larger_than_hresolution = denise_sprres > hresolution ? denise_sprres - hresolution + 1 : 1;
 }
 
 static void update_sprres(void)
@@ -3441,6 +3449,7 @@ static void sethresolution(void)
 		}
 	}
 	hresolution_inv = RES_MAX - hresolution;
+	update_sprres_set();
 
 	if (hres != hresolution) {
 		lts_request = true;
@@ -3525,7 +3534,6 @@ static void expand_bplcon0(uae_u16 v)
 	}
 
 	denise_res = GET_RES_DENISE(bplcon0_denise);
-	denise_res_size = 1 << denise_res;
 	denise_ecsshres = denise_res == RES_SUPERHIRES && ecs_denise_only;
 	sethresolution();
 	denise_planes = GET_PLANES(bplcon0_denise);
@@ -3558,19 +3566,27 @@ static void expand_fmode(uae_u16 v)
 	if (!aga_mode) {
 		v = 0;
 	}
+	bool sprdblchg = (v & 0x8000) != (fmode_denise & 0x8000);
 	fmode_denise = v;
 	denise_xposmask = (v & 0x8000) ? 0x0ff : 0x1ff;
 	denise_xposmask_mask_lores = (v & 0x8000) ? 0x100 : 0x000;
 	denise_xposmask_lores = denise_xposmask;
 	denise_xposmask <<= 2;
 	denise_xposmask |= hresolution == RES_SUPERHIRES ? 3 : (hresolution == RES_HIRES ? 2 : 0);
-
+	denise_xposmask3 = denise_xposmask | 3;
 	int fm = denise_bplfmode;
 	denise_bplfmode = (v & 3) == 3 ? 2 : (v & 3) == 0 ? 0 : 1;
 	v >>= 2;
 	denise_sprfmode = (v & 3) == 3 ? 2 : (v & 3) == 0 ? 0 : 1;
 	denise_sprfmode64 = denise_sprfmode == 2;
 	denise_bplfmode64 = denise_bplfmode == 2;
+	if (sprdblchg) {
+		for (int i = 0; i < MAX_SPRITES; i++) {
+			struct denise_spr *sp = &dspr[i];
+			sp->xpos_h10 = sp->xpos & denise_xposmask;
+			sp->xpos_lores4 = sp->xpos & denise_xposmask3 & ~3;
+		}
+	}
 	update_fmode();
 	check_lts_request();
 }
@@ -3720,6 +3736,7 @@ void denise_reset(bool hard)
 		denise_diwhigh2 = -1;
 		diwhigh_written = false;
 	}
+	denise_sprite_last_disarmed = &dspr[0];
 	bplcon4_denise_sbase = -1;
 	update_sprres_set();
 	denise_bplfmode64 = denise_sprfmode64 = false;
@@ -3749,6 +3766,7 @@ void denise_reset(bool hard)
 	aga_unalign1 = 0;
 	spr_unalign_reg[0] = 0;
 	spr_unalign_reg[1] = 0;
+	spr_unalign_arms = 0;
 	bpl1dat_unalign = 0;
 	reswitch_unalign = 0;
 	for (int i = 0; i < 256; i++) {
@@ -4006,21 +4024,6 @@ static void expand_drga_early2x(struct denise_rga *rd)
 		case 0x10c:
 		expand_bplcon4_spr(rd->v);
 		break;
-
-		// SPRxDATA/SPRxDATB
-		case 0x144: case 0x146:
-		case 0x14c: case 0x14e:
-		case 0x154: case 0x156:
-		case 0x15c: case 0x15e:
-		case 0x164: case 0x166:
-		case 0x16c: case 0x16e:
-		case 0x174: case 0x176:
-		case 0x17c: case 0x17e:
-		{
-			spr_unalign_reg[1] = rd->rga;
-			spr_unalign_val64[1] = rd->v64;
-		}
-		break;
 	}
 }
 
@@ -4055,9 +4058,16 @@ static void expand_drga_early(struct denise_rga *rd)
 		case 0x168: case 0x16a:
 		case 0x170: case 0x172:
 		case 0x178: case 0x17a:
+		{
 			spr_unalign_reg[0] = rd->rga;
 			spr_unalign_val[0] = rd->v;
-			break;
+			// hires/shres x-position bits set?
+			if ((rd->rga & 2) && aga_mode && (rd->v & (0x08 | 0x10))) {
+				spr_unalign_arms = 1;
+			}
+
+		}
+		break;
 
 		// SPRxDATA/SPRxDATB
 		case 0x144: case 0x146:
@@ -4069,16 +4079,13 @@ static void expand_drga_early(struct denise_rga *rd)
 		case 0x174: case 0x176:
 		case 0x17c: case 0x17e:
 		{
-			int sreg = rd->rga - 0x140;
-			if (!aga_mode) {
-				sprwrite(sreg, rd->v);
-			} else {
-				sprwrite_64_cck_aligned(sreg, rd->v64);
-				struct denise_spr *s = &dspr[sreg / 8];
-				if (sreg & 2) {
-					s->datab64_delayed = rd->v64;
-				} else {
-					s->dataa64_delayed = rd->v64;
+			spr_unalign_reg[0] = rd->rga;
+			spr_unalign_val[0] = rd->v;
+			if (aga_mode) {
+				spr_unalign_val64[0] = rd->v64;
+				if (denise_sprfmode64) {
+					spr_unalign_reg[1] = rd->rga;
+					spr_unalign_val64[1] = rd->v64;
 				}
 			}
 		}
@@ -4283,7 +4290,7 @@ static void expand_drga(struct denise_rga *rd)
 	{
 		case 0x02c:
 		denise_hcounter_new = (rd->v & 0xff) * 2;
-		spr_nearest();
+		spr_unalign_arms = 1;
 		break;
 		case 0x038: // STREQU
 		case 0x03a: // STRVBL
@@ -4320,22 +4327,6 @@ static void expand_drga(struct denise_rga *rd)
 			} else {
 				bplxdat[num] = rd->v;
 			}
-		}
-		break;
-
-		// SPRxDATA ARM
-		case 0x144:
-		case 0x14c:
-		case 0x154:
-		case 0x15c:
-		case 0x164:
-		case 0x16c:
-		case 0x174:
-		case 0x17c:
-		{
-			// SPRxDATA arming sprite is CCK aligned. SPRxDATx sprite pattern data write is 0.5 CCK faster.
-			int sreg = rd->rga - 0x140;
-			sprwrite_data_arm(sreg, rd->v);
 		}
 		break;
 
@@ -4416,21 +4407,6 @@ static void do_aga_unaligned1(int cnt)
 		bpl1dat_enable_bpls();
 		bpl1dat_unalign = 0;
 	}
-
-	if (spr_unalign_reg[1]) {
-		int sreg = spr_unalign_reg[1] - 0x140;
-		sprwrite_64(sreg, spr_unalign_val64[1]);
-		spr_unalign_reg[1] = 0;
-	}
-	if (spr_unalign_reg[0]) {
-		int sreg = spr_unalign_reg[0] - 0x140;
-		if (cnt >= 0) {
-			matchsprites2_aga(cnt);
-		}
-		sprwrite(sreg, spr_unalign_val[0]);
-		spr_unalign_reg[0] = 0;
-	}
-
 	if (delayed_fmode != fmode_denise) {
 		expand_fmode(delayed_fmode);
 	}
@@ -4457,6 +4433,45 @@ static void do_ecs_unaligned1(void)
 	}
 }
 
+static uae_u32 do_aga_unaligned_spr(int h, int i, int cnt, int xadd)
+{
+	bool early = !h && (i == 2 || xadd == 4) && spr_unalign_reg[1];
+	bool access = h && (i == 2 || xadd == 4) && spr_unalign_reg[0];
+
+	uae_u32 v = matchsprites2_aga_slow(cnt, xadd);
+	if (early) {
+		int reg = spr_unalign_reg[1] - 0x140;
+		if (reg & 4) {
+			sprwrite_64_early(reg, spr_unalign_val64[1]);
+		}
+		spr_unalign_reg[1] = 0;
+	}
+	if (access) {
+		int reg = spr_unalign_reg[0] - 0x140;
+		if (reg & 4) {
+			if (denise_sprfmode64) {
+				sprwrite_64_next(reg, spr_unalign_val64[0]);
+			} else {
+				sprwrite_64_full(reg, spr_unalign_val64[0]);
+			}
+		} else {
+			sprwrite(reg, spr_unalign_val[0]);
+		}
+		spr_unalign_reg[0] = 0;
+	}
+	return v;
+}
+
+static void do_ecs_unaligned_spr(int h, int cnt)
+{
+	spr_unalign_arms = 0;
+	matchsprites2(cnt);
+	if (h && spr_unalign_reg[0]) {
+		int reg = spr_unalign_reg[0] - 0x140;
+		sprwrite(reg, spr_unalign_val[0]);
+		spr_unalign_reg[0] = 0;
+	}
+}
 
 static void denise_update_rga(struct denise_rga *dr)
 {
@@ -4702,9 +4717,9 @@ static uae_u32 decode_pixel(uint8_t pix)
 
 static void denise_collide_sprites(uae_u8 apixel, uae_u32 vs)
 {
-	uae_u8 c = vs >> 16;
-	uae_u16 v = (uae_u16)vs;
-	if (currprefs.collision_level) {
+	// Sprites in border area ignore collisions even if sprite is visible.
+	if (currprefs.collision_level && denise_hdiw && bpl1dat_trigger) {
+		uae_u8 c = vs >> 16;
 		// Sprite to sprite collisiomns
 		clxdat |= sprcoltable[c & sprcolmask];
 		// Sprite to bitplane collisions
@@ -5033,78 +5048,14 @@ static void do_shres_pix_fast_genlock(uae_u8 pf0, uae_u8 pf1, uae_u8 pf2, uae_u8
 static void spr_disarms(uae_u32 mask)
 {
 	int num = 0;
-	while (mask && num < MAX_SPRITES) {
-		if (mask & (1 << num)) {
+	while (mask) {
+		if (mask & 1) {
 			struct denise_spr *sp = &dspr[num];
-			spr_arms(sp, 0);
+			spr_arms(sp, false);
 		}
+		mask >>= 1;
 		num++;
 	}
-}
-
-static void denise_shift_sprites_aga(int shift)
-{
-	int sidx = 0;
-	while (dprspts[sidx]) {
-		struct denise_spr *sp = dprspts[sidx];
-		sp->dataas64 <<= shift;
-		sp->databs64 <<= shift;
-		if (!denise_sprfmode64) {
-			// if not 64-bit FMODE: clear any bits shifted from bits 32-63.
-			uae_u64 mask = ((uae_u64)((1 << shift) - 1)) << 32;
-			sp->dataas64 &= ~mask;
-			sp->databs64 &= ~mask;
-		}
-		sidx++;
-	}
-}
-
-static uae_u32 denise_render_sprites_aga(int add)
-{
-	uae_u32 v = 0;
-	uae_u32 d = 0;
-	bool asp = false;
-	int sidx = 0;
-	while (dprspts[sidx]) {
-		struct denise_spr *sp = dprspts[sidx];
-		int num = sp->num;
-		int pix = sp->pix;
-		v |= pix << (num * 2);
-		v |= pix ? (1 << (num + 16)) : 0;
-		sp->shift -= add;
-		if (sp->shift <= 0) {
-			int shift = 1;
-			if (sp->shift < 0) {
-				// skip pixels if sprite res > display res
-				shift = sp->shift < -denise_spr_shiftsize ? 4 : 2;
-			}
-			sp->shift = denise_spr_shiftsize;
-			if (!sp->dataas64 && !sp->databs64) {
-				d |= 1 << num;
-			} else if (num > 0) {
-				asp = true;
-			}
-			sp->pix = ((sp->dataas64 >> 63) & 1) << 0;
-			sp->pix |= ((sp->databs64 >> 63) & 1) << 1;
-			sp->dataas64 <<= shift;
-			sp->databs64 <<= shift;
-			if (!denise_sprfmode64) {
-				// if not 64-bit FMODE: clear any bits shifted from bits 32-63.
-				uae_u64 mask = ((uae_u64)((1 << shift) - 1)) << 32;
-				sp->dataas64 &= ~mask;
-				sp->databs64 &= ~mask;
-			}
-		}
-		sidx++;
-	}
-	if (d) {
-		spr_disarms(d);
-	}
-	if (asp && !denise_blank_active && !sprites_hidden) {
-		// only sprites 1-7
-		autoscale_sprites();
-	}
-	return v;
 }
 
 static uae_u32 denise_render_sprites(void)
@@ -5115,13 +5066,10 @@ static uae_u32 denise_render_sprites(void)
 	while (dprspts[sidx]) {
 		struct denise_spr *sp = dprspts[sidx];
 		int num = sp->num;
-		int pix = sp->pix;
-		v |= pix << (num * 2);
-		v |= pix ? (1 << (num + 16)) : 0;
 		sp->shift--;
 		if (sp->shift <= 0) {
-			sp->shift = denise_spr_shiftsize;
-			if (!sp->dataas && !sp->databs) {
+			sp->shift = 2;
+			if (!sp->dataas && !sp->databs && !sp->load_count) {
 				d |= 1 << num;
 			}
 			sp->pix = ((sp->dataas >> 15) & 1) << 0;
@@ -5129,6 +5077,9 @@ static uae_u32 denise_render_sprites(void)
 			sp->dataas <<= 1;
 			sp->databs <<= 1;
 		}
+		int pix = sp->pix;
+		v |= pix << (num * 2);
+		v |= pix ? (1 << (num + 16)) : 0;
 		sidx++;
 	}
 	if (d) {
@@ -5136,6 +5087,7 @@ static uae_u32 denise_render_sprites(void)
 	}
 	return v;
 }
+
 static uae_u32 denise_render_sprites_lores(void)
 {
 	uae_u32 v = 0;
@@ -5144,16 +5096,16 @@ static uae_u32 denise_render_sprites_lores(void)
 	while (dprspts[sidx]) {
 		struct denise_spr *sp = dprspts[sidx];
 		int num = sp->num;
-		int pix = sp->pix;
-		v |= pix << (num * 2);
-		v |= pix ? (1 << (num + 16)) : 0;
-		if (!sp->dataas && !sp->databs) {
+		if (!sp->dataas && !sp->databs && !sp->load_count) {
 			d |= 1 << num;
 		}
 		sp->pix = ((sp->dataas >> 15) & 1) << 0;
 		sp->pix |= ((sp->databs >> 15) & 1) << 1;
 		sp->dataas <<= 1;
 		sp->databs <<= 1;
+		int pix = sp->pix;
+		v |= pix << (num * 2);
+		v |= pix ? (1 << (num + 16)) : 0;
 		sidx++;
 	}
 	if (d) {
@@ -5170,9 +5122,6 @@ static uae_u32 denise_render_sprites_ecs_shres(void)
 	while (dprspts[sidx]) {
 		struct denise_spr *sp = dprspts[sidx];
 		int num = sp->num;
-		int pix = sp->pix;
-		v |= pix << (num * 2);
-		v |= pix ? (1 << (num + 16)) : 0;
 		// ECS Denise + superhires:
 		// Only sprites 0 to 3 support hires in shres mode.
 		// Sprites 4 to 7 are always in lores and invisible but affects collisions.
@@ -5187,6 +5136,9 @@ static uae_u32 denise_render_sprites_ecs_shres(void)
 			sp->dataas <<= 1;
 			sp->databs <<= 1;
 		}
+		int pix = sp->pix;
+		v |= pix << (num * 2);
+		v |= pix ? (1 << (num + 16)) : 0;
 		sidx++;
 	}
 	if (d) {
@@ -5544,12 +5496,13 @@ static void burst_disable(void)
 }
 
 static void lts_unaligned_ecs(int, int, int);
+static void lts_unaligned_ecs_shres(int, int, int);
 static void lts_unaligned_aga(int, int, int);
 
 static bool checkhorizontal1_ecs(int cnt, int cnt_next, int h)
 {
 	denise_cycle_half = h;
-	if (reswitch_unalign) {
+	if (reswitch_unalign || spr_unalign_reg[0] || spr_unalign_arms) {
 		lts_unaligned_ecs(cnt, cnt_next, h);
 #if 0
 		if (reswitch_unalign == 1) {
@@ -5570,13 +5523,70 @@ static bool checkhorizontal1_ecs(int cnt, int cnt_next, int h)
 	}
 #if DEBUG_ALWAYS_UNALIGNED_DRAWING
 	lts_unaligned_ecs(cnt, cnt_next, h);
+	return true;
 #endif
-	if (h && spr_unalign_reg[0]) {
-		matchsprites2(cnt << 2);
-		sprwrite(spr_unalign_reg[0] - 0x140, spr_unalign_val[0]);
-		spr_unalign_reg[0] = 0;
+	if (cnt == denise_hstrt_lores) {
+		do_hstrt_ecs(cnt);
+	}
+	if (cnt == denise_hstop_lores) {
+		do_hstop_ecs(cnt);
+	}
+	if (cnt_next == denise_hbstrt_lores) {
+		do_hbstrt(cnt);
+	}
+	if (cnt_next == denise_hbstop_lores) {
+		do_hbstop(cnt);
+	}
+	if (!exthblankon_ecs && cnt_next == denise_strlong_lores) {
+		copy_strlong();
+	}
+	if (cnt == 0x40) { // BURST signal activation
+		burst_enable();
+	}
+	if (cnt == 0x52) { // BURST signal deactivation
+		burst_disable();
+	}
+	if (exthblankon_ecsonly) {
+		do_exthblankon_ecs();
+	}
+	if (bpl1dat_unalign) {
+		if (h && bpl1dat_unalign > 0) {
+			bpl1dat_unalign = 0;
+			bpl1dat_enable_bpls();
+		} else if (!h && bpl1dat_unalign < 0) {
+			bpl1dat_trigger = false;
+			bpl1dat_unalign = 0;
+		}
+	}
+	// Delay by 1 lores pixel
+	denise_csync_blanken2 = denise_csync_blanken;
+	return false;
+}
+
+static bool checkhorizontal1_ecs_shres(int cnt, int cnt_next, int h)
+{
+	denise_cycle_half = h;
+	if (reswitch_unalign || spr_unalign_reg[0] || spr_unalign_arms) {
+		lts_unaligned_ecs_shres(cnt, cnt_next, h);
+#if 0
+		if (reswitch_unalign == 1) {
+			bplcon1_shift_mask &= 7;
+			bplcon1_shift[0] &= 7;
+			bplcon1_shift[1] &= 7;
+		}
+#endif
+		if (reswitch_unalign > 0) {
+			reswitch_unalign--;
+		} else {
+			reswitch_unalign++;
+		}
+		if (reswitch_unalign == 0) {
+			update_bplcon1();
+		}
+		return true;
 	}
 #if DEBUG_ALWAYS_UNALIGNED_DRAWING
+	lts_unaligned_ecs_shres(cnt, cnt_next, h);
 	return true;
 #endif
 	if (cnt == denise_hstrt_lores) {
@@ -5686,39 +5696,49 @@ static bool checkhorizontal1_aga(int cnt, int cnt_next, int h)
 			return true;
 		}
 	}
-	if (h && (spr_unalign_reg[0] || spr_unalign_reg[1])) {
+	if (spr_unalign_reg[0] || spr_unalign_reg[1] || spr_unalign_arms) {
 		lts_unaligned_aga(cnt, cnt_next, h);
 		return true;
+	}
+	if (denise_spr_nr_armed) {
+		matchsprites2_aga(cnt << 2);
+		if (spr_unalign_arms) {
+			lts_unaligned_aga(cnt, cnt_next, h);
+			return true;
+		}
 	}
 	return false;
 }
 
 #define SPRITE_NEAREST_MIN -3
 
+STATIC_INLINE void matchsprites2_do(struct denise_spr *sp)
+{
+	sp->load_count = 0;
+	sp->dataas = sp->dataa;
+	sp->databs = sp->datab;
+	// ECS Denise + hires sprite bit and not superhires: leftmost pixel is not drawn and ignores collisions.
+	if (ecs_denise_only && denise_res < RES_SUPERHIRES && (sp->xpos & 3)) {
+		sp->dataas &= 0x7fff;
+		sp->databs &= 0x7fff;
+	}
+	spr_arms(sp, true);
+}
+
 static void matchsprites2(int cnt)
 {
+	if (denise_sprite_last_disarmed->load_count) {
+		matchsprites2_do(denise_sprite_last_disarmed);
+	}
 	int sidx = 0;
 	while (dprspt[sidx]) {
 		struct denise_spr *sp = dprspt[sidx];
-		if (sp->armed) {
-			if  (cnt == (sp->xpos & ~3)) {
-				if (sp->shiftercopydone) {
-					sp->shiftercopydone = false;
-				} else {
-					sp->dataas = sp->dataa;
-					sp->databs = sp->datab;
-
-					// ECS Denise + hires sprite bit and not superhires: leftmost pixel is not drawn and ignores collisions.
-					if (ecs_denise_only && denise_res < RES_SUPERHIRES && (sp->xpos & 3)) {
-						sp->dataas &= 0x7fff;
-						sp->databs &= 0x7fff;
-					}
-
-					if (sp->dataas || sp->databs) {
-						spr_arms(sp, 1);
-					}
-				}
-			}
+		if (sp->load_count) {
+			matchsprites2_do(sp);
+		}
+		if (sp->armed && cnt == sp->xpos_lores4) {
+			sp->load_count = 1;
+			spr_unalign_arms = 1;
 		}
 		sidx++;
 	}
@@ -5726,21 +5746,18 @@ static void matchsprites2(int cnt)
 
 static void matchsprites2_ecs_shres(int cnt)
 {
+	if (denise_sprite_last_disarmed->load_count) {
+		matchsprites2_do(denise_sprite_last_disarmed);
+	}
 	int sidx = 0;
 	while (dprspt[sidx]) {
 		struct denise_spr *sp = dprspt[sidx];
-		if (sp->armed) {
-			if  (cnt == sp->xpos) {
-				if (sp->shiftercopydone) {
-					sp->shiftercopydone = false;
-				} else {
-					sp->dataas = sp->dataa;
-					sp->databs = sp->datab;
-					if (sp->dataas || sp->databs) {
-						spr_arms(sp, 1);
-					}
-				}
-			}
+		if (sp->load_count) {
+			matchsprites2_do(sp);
+		}
+		if (cnt == sp->xpos) {
+			sp->load_count = 1;
+			spr_unalign_arms = 1;
 		}
 		sidx++;
 	}
@@ -5763,23 +5780,100 @@ static void matchsprites(int cnt)
 	}
 }
 
+static uae_u32 matchsprites2_aga_slow2(struct denise_spr *sp, int cnt, int xadd, uae_u32 *d)
+{
+	uae_u32 v = 0;
+	int mask3 = 3 >> (denise_sprres);
+
+	for (int add = 0; add < xadd; add++) {
+
+		int hcnt = cnt + add;
+		bool load = false;
+		if (sp->load_count > 0) {
+			sp->load_count--;
+			if (sp->load_count == 0) {
+				load = true;
+			}
+		}
+
+		if (load) {
+
+			sp->dataas64 = sp->dataa64;
+			sp->databs64 = sp->datab64;
+
+			sp->pix = ((sp->dataas64 >> 63) & 1) << 0;
+			sp->pix |= ((sp->databs64 >> 63) & 1) << 1;
+			sp->shift = 4;
+			sp->shift >>= denise_sprres;
+		} else if (sp->armeds && (hcnt & mask3) == sp->shiftbits) {
+
+			if (!sp->dataas64 && !sp->databs64 && !sp->load_count) {
+				*d |= 1 << sp->num;
+			}
+			int shift = 1;
+			sp->dataas64 <<= shift;
+			sp->databs64 <<= shift;
+			if (!denise_sprfmode64) {
+				// if not 64-bit FMODE: clear any bits shifted from bits 32-63.
+				uae_u64 mask = ((uae_u64)((1 << shift) - 1)) << 32;
+				sp->dataas64 &= ~mask;
+				sp->databs64 &= ~mask;
+			}
+
+			sp->pix = ((sp->dataas64 >> 63) & 1) << 0;
+			sp->pix |= ((sp->databs64 >> 63) & 1) << 1;
+
+			sp->shift = 4;
+			sp->shift >>= denise_sprres;
+		}
+
+		if (sp->armed && (hcnt & denise_xposmask3) == sp->xpos_h10) {
+			sp->load_count = 4;
+			if (!sp->armeds) {
+				spr_arms(sp, true);
+			}
+		}
+
+		if (sp->ctl_count > 0) {
+			sp->ctl_count--;
+			if (sp->ctl_count == 0) {
+				sp->shiftbits = sp->xpos & mask3;
+			}
+		}
+	}
+
+	v |= sp->pix << (sp->num * 2);
+	v |= sp->pix ? (1 << (sp->num + 16)) : 0;
+	sp->shift -= 1 << hresolution_inv;
+
+	if (sp->load_count || sp->ctl_count) {
+		spr_unalign_arms = 1;
+	}
+	return v;
+}
+
+
+static uae_u32 matchsprites2_aga_slow(int cnt, int xadd)
+{
+	uae_u32 v = 0;
+	uae_u32 d = 0;
+	
+	int sidx = 0;
+	while (sidx < MAX_SPRITES) {
+		struct denise_spr *sp = &dspr[sidx];
+		v |= matchsprites2_aga_slow2(sp, cnt, xadd, &d);
+		sidx++;
+	}
+	return v;
+}
+
 static void matchsprites2_aga(int cnt)
 {
 	int sidx = 0;
 	while (dprspt[sidx]) {
 		struct denise_spr *sp = dprspt[sidx];
-		if (sp->armed) {
-			if ((cnt & denise_xposmask) == (sp->xpos & denise_xposmask)) {
-				if (sp->shiftercopydone) {
-					sp->shiftercopydone = false;
-				} else {
-					sp->dataas64 = sp->dataa64;
-					sp->databs64 = sp->datab64;
-					if (sp->dataas64 || sp->databs64) {
-						spr_arms(sp, 1);
-					}
-				}
-			}
+		if ((cnt & denise_xposmask) == sp->xpos_lores4) {
+			spr_unalign_arms = 1;
 		}
 		sidx++;
 	}
@@ -5792,6 +5886,50 @@ static void matchsprites_aga(int cnt)
 		matchsprites2_aga(cnt);
 		spr_nearest();
 	}
+}
+
+static uae_u32 denise_render_sprites_aga(int add)
+{
+	uae_u32 v = 0;
+	uae_u32 d = 0;
+	bool asp = false;
+	int sidx = 0;
+	while (dprspts[sidx]) {
+		struct denise_spr *sp = dprspts[sidx];
+		int num = sp->num;
+		sp->shift -= add;
+		if (sp->shift < 0) {
+			int shift = denise_sprite_larger_than_hresolution;
+			sp->shift += denise_spr_shiftsize;
+			if (!sp->dataas64 && !sp->databs64 && !sp->load_count) {
+				d |= 1 << num;
+			} else if (num > 0) {
+				asp = true;
+			}
+			sp->dataas64 <<= shift;
+			sp->databs64 <<= shift;
+			if (!denise_sprfmode64) {
+				// if not 64-bit FMODE: clear any bits shifted from bits 32-63.
+				uae_u64 mask = ((uae_u64)((1 << shift) - 1)) << 32;
+				sp->dataas64 &= ~mask;
+				sp->databs64 &= ~mask;
+			}
+			sp->pix = ((sp->dataas64 >> 63) & 1) << 0;
+			sp->pix |= ((sp->databs64 >> 63) & 1) << 1;
+		}
+		int pix = sp->pix;
+		v |= pix << (num * 2);
+		v |= pix ? (1 << (num + 16)) : 0;
+		sidx++;
+	}
+	if (asp && !denise_blank_active && !sprites_hidden) {
+		// only sprites 1-7
+		autoscale_sprites();
+	}
+	if (d) {
+		spr_disarms(d);
+	}
+	return v;
 }
 
 static uae_u16 s_bplcon0, s_bplcon1, s_bplcon2, s_bplcon3, s_bplcon4, s_fmode;
@@ -6227,7 +6365,20 @@ static void get_line(int monid, int gfx_ypos, enum nln_how how, int lol_shift_pr
 	gbuf = xlinebuffer_genlock;
 
 	if (buf1) {
-		for (int i = 0; i < lol_shift_prev; i++) {
+		int lolshift = lol_shift_prev;
+		if (denise_strlong_seen && currprefs.gfx_overscanmode < OVERSCANMODE_EXTREME) {
+			if (!ecs_denise && !no_denise_lol) {
+				// hide OCS Denise NTSC artifacts if not overscan+ or larger.
+				if (currprefs.gfx_overscanmode <= OVERSCANMODE_OVERSCAN) {
+					denise_pixtotal -= 4 * 1;
+					lolshift += 2 * 1;
+				} else {
+					denise_pixtotal -= 4 * 2;
+					lolshift += 2 * 2;
+				}
+			}
+		}
+		for (int i = 0; i < lolshift; i++) {
 			if (buf1 >= (uae_u32*)xlinebuffer_start && buf1 < (uae_u32*)xlinebuffer_end) {
 				*buf1++ = DEBUG_LOL_COLOR;
 				if (buf2) {
@@ -6251,12 +6402,6 @@ static void get_line(int monid, int gfx_ypos, enum nln_how how, int lol_shift_pr
 			xlinebuffer2 += sizeof(uae_u32);
 			if (gbuf) {
 				xlinebuffer_genlock += sizeof(uae_u8);
-			}
-		}
-		if (denise_strlong_seen && currprefs.gfx_overscanmode < OVERSCANMODE_EXTREME) {
-			if (!ecs_denise && !no_denise_lol) {
-				int size = currprefs.gfx_overscanmode <= OVERSCANMODE_OVERSCAN ? 2 : 1;
-				denise_pixtotal -= 4 * size;
 			}
 		}
 	}
@@ -6946,6 +7091,7 @@ static void select_lts(void)
 	}
 
 	lts_hres_shift = hresolution;
+	denise_res_size = 1 << denise_res;
 
 	if (aga_mode) {
 
@@ -6983,23 +7129,37 @@ static void select_lts(void)
 	} else if (denise_ecsshres) {
 
 		sprite_lts_selected = 1;
-		if (hresolution == RES_LORES) {
-			lts = lts_null;
-		} else {
-			int oddeven = denise_max_odd_even ? 1 : 0;
-			int idx = hresolution * 2 + oddeven;
-			if (hresolution == RES_HIRES && currprefs.gfx_lores_mode) {
-				if (need_genlock_data) {
-					lts = oddeven ? lts_ecs_shres_n1_dhires_genlock_filtered : lts_ecs_shres_n0_dhires_genlock_filtered;
-				} else {
-					lts = oddeven ? lts_ecs_shres_n1_dhires_filtered : lts_ecs_shres_n0_dhires_filtered;
-				}
+		int oddeven = denise_max_odd_even ? 1 : 0;
+		int idx = hresolution * 2 + oddeven;
+		if (hresolution == RES_HIRES && currprefs.gfx_lores_mode) {
+			if (need_genlock_data) {
+				lts = oddeven ? lts_ecs_shres_n1_dhires_genlock_filtered : lts_ecs_shres_n0_dhires_genlock_filtered;
 			} else {
-				if (need_genlock_data) {
-					lts = linetoscr_ecs_shres_genlock_funcs[idx];
-				} else {
-					lts = linetoscr_ecs_shres_funcs[idx];
-				}
+				lts = oddeven ? lts_ecs_shres_n1_dhires_filtered : lts_ecs_shres_n0_dhires_filtered;
+			}
+		} else if (hresolution == RES_HIRES) {
+			if (need_genlock_data) {
+				lts = oddeven ? lts_ecs_shres_n1_dhires_genlock : lts_ecs_shres_n0_dhires_genlock;
+			} else {
+				lts = oddeven ? lts_ecs_shres_n1_dhires : lts_ecs_shres_n0_dhires;
+			}
+		} else if (hresolution == RES_LORES && currprefs.gfx_lores_mode) {
+			if (need_genlock_data) {
+				lts = oddeven ? lts_ecs_shres_n1_dlores_genlock_filtered : lts_ecs_shres_n0_dlores_genlock_filtered;
+			} else {
+				lts = oddeven ? lts_ecs_shres_n1_dlores_filtered : lts_ecs_shres_n0_dlores_filtered;
+			}
+		} else if (hresolution == RES_LORES) {
+			if (need_genlock_data) {
+				lts = oddeven ? lts_ecs_shres_n1_dlores_genlock : lts_ecs_shres_n0_dlores_genlock;
+			} else {
+				lts = oddeven ? lts_ecs_shres_n1_dlores : lts_ecs_shres_n0_dlores;
+			}
+		} else {
+			if (need_genlock_data) {
+				lts = linetoscr_ecs_shres_genlock_funcs[idx];
+			} else {
+				lts = linetoscr_ecs_shres_funcs[idx];
 			}
 		}
 
@@ -7049,7 +7209,8 @@ static void select_lts(void)
 				lts = strlong_emulation ? linetoscr_ecs_ntsc_funcs[idx] : linetoscr_ecs_funcs[idx];
 			}
 		}
-
+		hresolution_add <<= 1;
+		denise_res_size <<= 1;
 	}
 
 	if (lts_old != lts) {
@@ -7075,6 +7236,8 @@ STATIC_INLINE uae_u8 getbpl_aga(void)
 // or BPLCON4 changes or AGA color register is modified.
 static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 {
+	spr_unalign_arms = 0;
+
 	if (!denise_odd_even) {
 		bplshiftcnt[1] = bplshiftcnt[0];
 	}
@@ -7090,18 +7253,23 @@ static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 	cnt <<= 2;
 	cnt_next <<= 2;
 
+	// adjust loaded_pixs array because genlinetoscr filter mode uses different indexes.
+	if (currprefs.gfx_lores_mode && hresolution == 0 && denise_res == 1) {
+		loaded_pixs[2] = loaded_pixs[1];
+	}
+
 	int dpixcnt = 0;
 
 	int xshift = hresolution_inv;
+	if (currprefs.gfx_lores_mode && denise_res > hresolution) {
+		xshift >>= denise_res - hresolution;
+	}
 	int xadd = 1 << xshift;
 	int denise_res_size2 = denise_res_size << xshift;
-	if (denise_res > hresolution) {
-		xshift = RES_SUPERHIRES - denise_res;
-		xadd = 1 << xshift;
-		denise_res_size2 = denise_res_size;
-	}
 	int ipix = 0;
 	for (int i = 0; i < (1 << RES_MAX); i += xadd, ipix += xadd) {
+
+		uae_u32 svt = do_aga_unaligned_spr(h, i, cnt, xadd);
 
 		if (i == 2 || !hresolution) {
 			if (!h) {
@@ -7127,8 +7295,6 @@ static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 			copy_strlong();
 		}
 		
-		matchsprites_aga(cnt);
-
 		// bitplanes
 		uae_u8 pix = 0;
 		uae_u32 dpix_val = BLANK_COLOR;
@@ -7155,36 +7321,33 @@ static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 			// both even and odd shifting
 			bplshiftcnt[0] += denise_res_size2;
 			if (bplshiftcnt[0] >= 4) {
-				bplshiftcnt[0] = 0;
+				bplshiftcnt[0] -= 4;
 				if (denise_bplfmode64) {
 					shiftbpl8_64();
 				} else {
 					shiftbpl8_32();
 				}
-				loaded_pix = getbpl_aga();
 			}
 		} else {
 			// even planes shifting
 			bplshiftcnt[0] += denise_res_size2;
 			if (bplshiftcnt[0] >= 4) {
-				bplshiftcnt[0] = 0;
+				bplshiftcnt[0] -= 4;
 				if (denise_bplfmode64) {
 					shiftbpl8e_64();
 				} else {
 					shiftbpl8e_32();
 				}
-				loaded_pix = getbpl_aga();
 			}
 			// odd planes shifting
 			bplshiftcnt[1] += denise_res_size2;
 			if (bplshiftcnt[1] >= 4) {
-				bplshiftcnt[1] = 0;
+				bplshiftcnt[1] -= 4;
 				if (denise_bplfmode64) {
 					shiftbpl8o_64();
 				} else {
 					shiftbpl8o_32();
 				}
-				loaded_pix = getbpl_aga();
 			}
 		}
 
@@ -7193,30 +7356,58 @@ static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 			// both even and odd planes copy
 			if (bpldat_copy[0] && dhv == bplcon1_shift_full[0]) {
 				copybpl8_64();
-				bplshiftcnt[0] = 0;
-				loaded_pix = getbpl_aga();
+				bplshiftcnt[0] &= ~3;
 			}
 		} else {
 			// even planes copy
 			if (bpldat_copy[0] && dhv == bplcon1_shift_full[0]) {
 				copybpl8e_64();
-				bplshiftcnt[0] = 0;
-				loaded_pix = getbpl_aga();
+				bplshiftcnt[0] &= ~3;
 			}
 			// odd planes copy
 			if (bpldat_copy[1] && dhv == bplcon1_shift_full[1]) {
 				copybpl8o_64();
-				bplshiftcnt[1] = 0;
-				loaded_pix = getbpl_aga();
+				bplshiftcnt[1] &= ~3;
 			}
 		}
 
+		loaded_pix = getbpl_aga();
 		loaded_pixs[ipix] = loaded_pix;
+
+		if (!denise_odd_even) {
+			// both even and odd shifting
+			while (bplshiftcnt[0] >= 4) {
+				bplshiftcnt[0] -= 4;
+				if (denise_bplfmode64) {
+					shiftbpl8_64();
+				} else {
+					shiftbpl8_32();
+				}
+			}
+		} else {
+			// even planes shifting
+			while (bplshiftcnt[0] >= 4) {
+				bplshiftcnt[0] -= 4;
+				if (denise_bplfmode64) {
+					shiftbpl8e_64();
+				} else {
+					shiftbpl8e_32();
+				}
+			}
+			// odd planes shifting
+			while (bplshiftcnt[1] >= 4) {
+				bplshiftcnt[1] -= 4;
+				if (denise_bplfmode64) {
+					shiftbpl8o_64();
+				} else {
+					shiftbpl8o_32();
+				}
+			}
+		}
 
 		// sprite rendering
 		uae_u32 sv = 0;
 		if (denise_spr_nr_armeds) {
-			uae_u32 svt = denise_render_sprites_aga(xadd);
 			if (!denise_blank_active && !sprites_hidden) {
 				sv = svt;
 			}
@@ -7238,8 +7429,30 @@ static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 		if (buf1 && denise_pixtotal >= 0 && buf1 < denise_pixtotal_max_buf_1x) {
 
 			uae_u32 t = 0;
-			if (currprefs.gfx_lores_mode && dpixcnt_add == 2) {
-				if (hresolution_inv == 2 && ipix == 2) {
+			if (currprefs.gfx_lores_mode && dpixcnt_add == 1) {
+				// shres -> lores filtering
+				if (ipix == 3) {
+					uae_u32 t0 = dtbuf[h ^ lol][0];
+					uae_u32 t1 = dtbuf[h ^ lol][1];
+					uae_u32 t2 = dtbuf[h ^ lol][2];
+					uae_u32 t3 = dtbuf[h ^ lol][3];
+					uae_u32 tf0 = filter_pixel(t0, t1);
+					uae_u32 tf1 = filter_pixel(t0, t1);
+					t = filter_pixel(tf0, tf1);
+#ifdef DEBUGGER
+					if (decode_specials_debug) {
+						t = decode_denise_specials_debug(t, cnt);
+					}
+#endif
+					*buf1++ = t;
+					*buf2++ = t;
+					if (gbuf) {
+						*gbuf++ = dtgbuf[h ^ lol][ipix];
+					}
+				}
+			} else if (currprefs.gfx_lores_mode && dpixcnt_add == 2) {
+				if (hresolution == 0 && ipix == 2) {
+					// hires -> lores filtering
 					uae_u32 t0 = dtbuf[h ^ lol][2];
 					uae_u32 t1 = dtbuf[h ^ lol][0];
 					t = filter_pixel(t0, t1);
@@ -7253,7 +7466,8 @@ static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 					if (gbuf) {
 						*gbuf++ = dtgbuf[h ^ lol][ipix];
 					}
-				} else if (hresolution_inv == 1 && (ipix == 1 || ipix == 3)) {
+				} else if (hresolution == 1 && (ipix == 1 || ipix == 3)) {
+					// shres -> hires filtering
 					uae_u32 t0 = dtbuf[h ^ lol][ipix];
 					uae_u32 t1 = dtbuf[h ^ lol][ipix - 1];
 					t = filter_pixel(t0, t1);
@@ -7268,6 +7482,7 @@ static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 						*gbuf++ = dtgbuf[h ^ lol][ipix];
 					}
 				}
+
 			} else {
 				if (!dpixcnt) {
 					uae_u32 t = dtbuf[h ^ lol][ipix];
@@ -7294,6 +7509,12 @@ static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 	}
 
 	sprites_hidden = sprites_hidden2;
+	spr_nearest();
+
+	// adjust loaded_pixs array because genlinetoscr filter mode uses different indexes.
+	if (currprefs.gfx_lores_mode && hresolution == 0 && denise_res == 1) {
+		loaded_pixs[1] = loaded_pixs[2];
+	}
 
 #ifdef DEBUGGER
 	*debug_dma_dhpos_odd = denise_hcounter;
@@ -7311,7 +7532,6 @@ static void lts_unaligned_aga(int cnt, int cnt_next, int h)
 		bplshiftcnt[1] = bplshiftcnt[0];
 	}
 }
-
 
 static void lts_unaligned_ecs(int cnt, int cnt_next, int h)
 {
@@ -7352,15 +7572,14 @@ static void lts_unaligned_ecs(int cnt, int cnt_next, int h)
 	}
 
 	cnt <<= 2;
-	cnt_next <<= 2;
 
-	matchsprites(cnt);
+	do_ecs_unaligned_spr(h, cnt);
 
 	int dpixcnt = 0;
 
 	int ipix = 0;
 	uae_u8 pix0 = 0;
-	for (int i = 0; i < (1 << RES_SUPERHIRES); i++, ipix++) {
+	for (int i = 0; i < (1 << RES_SUPERHIRES); i += 2, ipix++) {
 
 		if (i == 2) {
 			if (h) {
@@ -7456,7 +7675,220 @@ static void lts_unaligned_ecs(int cnt, int cnt_next, int h)
 		// bitplane and sprite merge & output
 		if (buf1 && denise_pixtotal >= 0 && buf1 < denise_pixtotal_max_buf_1x) {
 
-			if (currprefs.gfx_lores_mode && hresolution_inv == 2) {
+			// hires to lores filtered
+			if (currprefs.gfx_lores_mode && hresolution == 0) {
+				if (ipix == 2) {
+					uae_u32 t0 = dtbuf[h ^ lol][ipix];
+					uae_u32 t1 = dtbuf[h ^ lol][0];
+					uae_u32 t = filter_pixel(t0, t1);
+#ifdef DEBUGGER
+					if (decode_specials_debug) {
+						t = decode_denise_specials_debug(t, cnt);
+					}
+#endif
+					*buf1++ = t;
+					*buf2++ = t;
+					if (gbuf) {
+						*gbuf++ = dtgbuf[h ^ lol][ipix];
+					}
+				}
+			} else {
+				if (!dpixcnt) {
+					uae_u32 t = dtbuf[h ^ lol][ipix];
+#ifdef DEBUGGER
+					if (decode_specials_debug) {
+						t = decode_denise_specials_debug(t, cnt);
+					}
+#endif
+					*buf1++ = t;
+					*buf2++ = t;
+					if (gbuf) {
+						*gbuf++ = dtgbuf[h ^ lol][ipix];
+					}
+				}
+			}
+		}
+
+		dpixcnt += hresolution_add;
+		dpixcnt &= (1 << RES_SUPERHIRES) - 1;
+
+		cnt += 2;
+		internal_pixel_cnt += 2;
+	}
+
+	int dhv = denise_hcounter_cmp & bplcon1_shift_mask;
+	if (bplcon1_shift[0] == bplcon1_shift[1]) {
+		// both even and odd planes copy
+		if (bpldat_copy[0] && dhv == bplcon1_shift[0]) {
+			copybpl6();
+		}
+	} else {
+		// even planes copy
+		if (bpldat_copy[0] && dhv == bplcon1_shift[0]) {
+			copybpl6e();
+		}
+		// odd planes copy
+		if (bpldat_copy[1] && dhv == bplcon1_shift[1]) {
+			copybpl6o();
+		}
+	}
+
+	sprites_hidden = sprites_hidden2;
+	spr_nearest();
+
+#ifdef DEBUGGER
+	*debug_dma_dhpos_odd = denise_hcounter;
+#endif
+
+	denise_pixtotal++;
+	denise_hcounter_cmp++;
+	denise_hcounter++;
+	denise_hcounter &= 511;
+	denise_hcounter_next++;
+	denise_hcounter_next &= 511;
+
+	if (!denise_odd_even) {
+		bplshiftcnt[1] = bplshiftcnt[0];
+	}
+}
+
+static void lts_unaligned_ecs_shres(int cnt, int cnt_next, int h)
+{
+	if (!denise_odd_even) {
+		bplshiftcnt[1] = bplshiftcnt[0];
+	}
+
+	// hardwired hblank (both aga and ocs/ecs)
+	if (cnt_next == denise_hbstrt_lores) {
+		do_hbstrt(cnt);
+	}
+	if (cnt_next == denise_hbstop_lores) {
+		do_hbstop(cnt);
+	}
+
+	// ocs/ecs hdiw
+	if (cnt == denise_hstrt_lores) {
+		do_hstrt_ecs(cnt);
+	}
+	if (cnt == denise_hstop_lores) {
+		do_hstop_ecs(cnt);
+	}
+	if (!exthblankon_ecs && cnt_next == denise_strlong_lores) {
+		copy_strlong();
+	}
+	if (cnt == 0x40) { // BURST signal activation
+		burst_enable();
+	}
+	if (cnt == 0x52) { // BURST signal deactivation
+		burst_disable();
+	}
+	if (exthblankon_ecsonly) {
+		do_exthblankon_ecs();
+		if (!denise_csync_blanken2 && denise_csync_blanken && !denise_vblank_active) {
+			// When ECS Denise CSYNC programmed blank activates: clear bpl1dat border state and sprite visible state
+			hstart_new();
+		}
+	}
+
+	cnt <<= 2;
+
+	do_ecs_unaligned_spr(h, cnt);
+
+	int dpixcnt = 0;
+
+	int ipix = 0;
+	uae_u8 pix[4] = { 0, 0, 0, 0 }, gpix[4] = { 0xff, 0xff, 0xff, 0xff };
+	uae_u32 dpix_val[4] = { BLANK_COLOR, BLANK_COLOR, BLANK_COLOR, BLANK_COLOR };
+	bool shifted = false;
+	uae_u32 sv[2] = { 0, 0 };
+	for (int i = 0; i < (1 << RES_SUPERHIRES); i++, ipix++) {
+
+		if (i == 2) {
+			if (h) {
+				do_ecs_unaligned1();
+			}
+			do_ecs_unaligned();
+		}
+
+		// bitplanes
+		if (!denise_blank_active) {
+			dpix_val[i] = bordercolor_ecs_shres;
+			// borderblank ends 1 shres pixel early
+			dpix_val[i] = cnt == denise_brdstop && (!denise_hdiw && bpl1dat_trigger && cnt + 1 == denise_hstrt) ? denise_colors.acolors[0] : bordercolor_ecs_shres;
+			if (denise_hdiw && bpl1dat_trigger) {
+				shifted = true;
+				pix[i] = getbpl2();
+				shiftbpl2();
+			}
+			if (i == 0) {
+				sprite_pixdata = 0;
+				if (denise_spr_nr_armeds) {
+					uae_u32 svt;
+					svt = denise_render_sprites_ecs_shres();
+					if (!denise_sprite_blank_active) {
+						sprite_pixdata = svt;
+						if (!sprites_hidden) {
+							sv[0] = svt;
+						}
+					}
+				}
+				matchsprites_ecs_shres(cnt + 0);
+			}
+			if (i == 2) {
+				sprite_pixdata = 0;
+				if (denise_spr_nr_armeds) {
+					uae_u32 svt;
+					svt = denise_render_sprites_ecs_shres();
+					if (!denise_sprite_blank_active) {
+						sprite_pixdata = svt;
+						if (!sprites_hidden) {
+							sv[1] = svt;
+						}
+					}
+				}
+				matchsprites_ecs_shres(cnt + 2);
+			}
+		}
+	}
+
+	if (need_genlock_data) {
+		do_shres_pix_genlock(pix[0], pix[1], pix[2], pix[3], shifted, sv[0], sv[1],
+			&dpix_val[0], &dpix_val[1], &dpix_val[2], &dpix_val[3], &gpix[0], &gpix[1], &gpix[2], &gpix[3]);
+	} else {
+		do_shres_pix(pix[0], pix[1], pix[2], pix[3], shifted, sv[0], sv[1],
+			&dpix_val[0], &dpix_val[1], &dpix_val[2], &dpix_val[3]);
+	}
+
+
+	for (int ipix = 0; ipix < (1 << RES_SUPERHIRES); ipix++) {
+		// bitplane and sprite merge & output
+		dtbuf[h][ipix] = dpix_val[ipix];
+		dtgbuf[h][ipix] = gpix[ipix];
+
+		if (buf1 && denise_pixtotal >= 0 && buf1 < denise_pixtotal_max_buf_1x) {
+
+			if (currprefs.gfx_lores_mode && hresolution == 0) {
+				if (ipix == 0) {
+					uae_u32 t0 = dtbuf[h ^ lol][0];
+					uae_u32 t1 = dtbuf[h ^ lol][1];
+					uae_u32 t2 = dtbuf[h ^ lol][2];
+					uae_u32 t3 = dtbuf[h ^ lol][3];
+					uae_u32 tf0 = filter_pixel(t1, t2);
+					uae_u32 tf1 = filter_pixel(t0, t1);
+					uae_u32 t = filter_pixel(tf0, tf1);
+#ifdef DEBUGGER
+					if (decode_specials_debug) {
+						t = decode_denise_specials_debug(t, cnt);
+					}
+#endif
+					*buf1++ = t;
+					*buf2++ = t;
+					if (gbuf) {
+						*gbuf++ = dtgbuf[h ^ lol][0];
+					}
+					break;
+				}
+			} else if (currprefs.gfx_lores_mode && hresolution == 1) {
 				if (ipix == 1 || ipix == 3) {
 					uae_u32 t0 = dtbuf[h ^ lol][ipix];
 					uae_u32 t1 = dtbuf[h ^ lol][ipix - 1];
@@ -7493,28 +7925,15 @@ static void lts_unaligned_ecs(int cnt, int cnt_next, int h)
 		dpixcnt &= (1 << RES_SUPERHIRES) - 1;
 
 		cnt++;
-		cnt_next++;
 		internal_pixel_cnt++;
 	}
 
-	int dhv = denise_hcounter_cmp & bplcon1_shift_mask;
-	if (bplcon1_shift[0] == bplcon1_shift[1]) {
-		// both even and odd planes copy
-		if (bpldat_copy[0] && dhv == bplcon1_shift[0]) {
-			copybpl6();
-		}
-	} else {
-		// even planes copy
-		if (bpldat_copy[0] && dhv == bplcon1_shift[0]) {
-			copybpl6e();
-		}
-		// odd planes copy
-		if (bpldat_copy[1] && dhv == bplcon1_shift[1]) {
-			copybpl6o();
-		}
+	if (bpldat_copy[0] && (denise_hcounter_cmp & 3) == bplcon1_shift[0]) {
+		copybpl2();
 	}
 
 	sprites_hidden = sprites_hidden2;
+	spr_nearest();
 
 #ifdef DEBUGGER
 	*debug_dma_dhpos_odd = denise_hcounter;
@@ -8357,6 +8776,7 @@ uae_u8 *restore_custom_bpl(uae_u8 *src)
 uae_u8 *save_custom_sprite_denise(int num, uae_u8 *dst)
 {
 	struct denise_spr *s = &dspr[num];
+	uae_u8 f;
 
 	if (aga_mode) {
 		SW(s->dataa64 >> 48);
@@ -8377,7 +8797,10 @@ uae_u8 *save_custom_sprite_denise(int num, uae_u8 *dst)
 		SW(0);
 		SW(0);
 	}
-	uae_u8 f = (s->armed ? 1 : 0) | (denise_sprfmode << 1);
+	f = (s->armed ? 1 : 0) | (denise_sprfmode << 1) | (s->shiftbits << 3);
+	SB(f);
+	f = (s->ctl_count & 7) << 0;
+	f |= (s->load_count & 7) << 3;
 	SB(f);
 
 	return dst;
@@ -8387,6 +8810,7 @@ uae_u8 *restore_custom_sprite_denise(int num, uae_u8 *src, uae_u16 pos, uae_u16 
 {
 	struct denise_spr *s = &dspr[num];
 	uae_u16 data[4], datb[4];
+	uae_u8 f;
 
 	sprwrite(num * 8 + 0, pos);
 	sprwrite(num * 8 + 2, ctl);
@@ -8400,12 +8824,18 @@ uae_u8 *restore_custom_sprite_denise(int num, uae_u8 *src, uae_u16 pos, uae_u16 
 	data[3] = RW;
 	datb[3] = RW;
 
-	uae_u8 f = RB;
-	int armed = f & 1;
+	f = RB;
+	bool armed = (f & 1) != 0;
+	s->shiftbits = (f >> 3) & 3;
+	f = RB;
+	s->ctl_count = f & 7;
+	s->load_count = (f >> 3) & 7;
+
 	s->dataa = data[0];
 	s->datab = datb[0];
 	s->dataa64 = (data[0] << 16) | (data[1]);
 	s->datab64 = (datb[0] << 16) | (datb[1]);
+
 	spr_arm(s, armed);
 
 	if (aga_mode) {
@@ -8414,9 +8844,6 @@ uae_u8 *restore_custom_sprite_denise(int num, uae_u8 *src, uae_u16 pos, uae_u16 
 		s->dataa64 |= (data[2] << 16) | (data[3]);
 		s->datab64 |= (datb[2] << 16) | (datb[3]);
 	}
-
-	s->dataa64_delayed = s->dataa64;
-	s->datab64_delayed = s->datab64;
 
 	return src;
 }
